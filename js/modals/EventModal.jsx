@@ -475,7 +475,11 @@ function EventModal({
                   </div>
                 </div>
 
-                {shiftPreviewDetails && (
+                {newEvent.startTime && newEvent.startTime === newEvent.endTime ? (
+                  <div className="bg-rose-50 border border-rose-300 p-3 rounded-xl text-[11px] font-bold text-rose-700">
+                    ⚠️ 出勤と退勤が同じ時刻です。このままでは登録できません。
+                  </div>
+                ) : shiftPreviewDetails && (
                   <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl flex justify-between items-center">
                     <div>
                       <div className="text-[10px] font-bold text-emerald-900">1回あたりの自動計算給与</div>
@@ -564,7 +568,7 @@ function EventModal({
 
                     <div className="flex justify-between items-center text-[11px] pt-1 border-t border-stone-200/70">
                       <span className="text-slate-600">該当日数: <b>{bulkWeekdayDates.length}日分</b></span>
-                      {shiftPreviewDetails && (
+                      {shiftPreviewDetails && newEvent.startTime !== newEvent.endTime && (
                         <span className="font-bold text-emerald-700">
                           合計見込: +{(shiftPreviewDetails.pay * bulkWeekdayDates.length).toLocaleString()}円
                         </span>

@@ -22,3 +22,67 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans
 .dark-theme input,
 .dark-theme select,
 .dark-theme textarea { background-color: #0F172A !important; color: #F1F5F9 !important; border-color: #475569 !important; }
+
+/* ダークモードでも明るい背景のまま残る箱（半透明の白、淡い色の箱）：文字を濃い色に戻して読めるようにする */
+.dark-theme :where(
+  .bg-white\/80, .bg-white\/90, .bg-stone-50\/70, .bg-slate-100, .bg-slate-100\/80, .bg-amber-50,
+  .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-50\/80, .bg-amber-50\/90, .bg-amber-100, .bg-rose-50,
+  .bg-rose-50\/70, .bg-rose-50\/80, .bg-rose-100, .bg-emerald-50, .bg-emerald-50\/70, .bg-emerald-100
+) { color: #1E293B; }
+.dark-theme :is(
+  .bg-white\/80, .bg-white\/90, .bg-stone-50\/70, .bg-slate-100, .bg-slate-100\/80, .bg-amber-50,
+  .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-50\/80, .bg-amber-50\/90, .bg-amber-100, .bg-rose-50,
+  .bg-rose-50\/70, .bg-rose-50\/80, .bg-rose-100, .bg-emerald-50, .bg-emerald-50\/70, .bg-emerald-100
+) :is(.text-slate-800, .text-slate-700),
+.dark-theme :is(
+  .bg-white\/80, .bg-white\/90, .bg-stone-50\/70, .bg-slate-100, .bg-slate-100\/80, .bg-amber-50,
+  .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-50\/80, .bg-amber-50\/90, .bg-amber-100, .bg-rose-50,
+  .bg-rose-50\/70, .bg-rose-50\/80, .bg-rose-100, .bg-emerald-50, .bg-emerald-50\/70, .bg-emerald-100
+):is(.text-slate-800, .text-slate-700) { color: #1E293B !important; }
+.dark-theme :is(
+  .bg-white\/80, .bg-white\/90, .bg-stone-50\/70, .bg-slate-100, .bg-slate-100\/80, .bg-amber-50,
+  .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-50\/80, .bg-amber-50\/90, .bg-amber-100, .bg-rose-50,
+  .bg-rose-50\/70, .bg-rose-50\/80, .bg-rose-100, .bg-emerald-50, .bg-emerald-50\/70, .bg-emerald-100
+) :is(.text-slate-600, .text-slate-500),
+.dark-theme :is(
+  .bg-white\/80, .bg-white\/90, .bg-stone-50\/70, .bg-slate-100, .bg-slate-100\/80, .bg-amber-50,
+  .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-50\/80, .bg-amber-50\/90, .bg-amber-100, .bg-rose-50,
+  .bg-rose-50\/70, .bg-rose-50\/80, .bg-rose-100, .bg-emerald-50, .bg-emerald-50\/70, .bg-emerald-100
+):is(.text-slate-600, .text-slate-500) { color: #475569 !important; }
+/* 明るい箱の中にある暗い箱（ダークモードで暗くなる bg-white など）は明るい文字に戻す */
+.dark-theme :is(
+  .bg-white\/80, .bg-white\/90, .bg-stone-50\/70, .bg-slate-100, .bg-slate-100\/80, .bg-amber-50,
+  .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-50\/80, .bg-amber-50\/90, .bg-amber-100, .bg-rose-50,
+  .bg-rose-50\/70, .bg-rose-50\/80, .bg-rose-100, .bg-emerald-50, .bg-emerald-50\/70, .bg-emerald-100
+) :where(.bg-white, .bg-stone-50, .bg-stone-100, .bg-slate-800, .bg-slate-900\/90) { color: #F1F5F9; }
+.dark-theme :is(
+  .bg-white\/80, .bg-white\/90, .bg-stone-50\/70, .bg-slate-100, .bg-slate-100\/80, .bg-amber-50,
+  .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-50\/80, .bg-amber-50\/90, .bg-amber-100, .bg-rose-50,
+  .bg-rose-50\/70, .bg-rose-50\/80, .bg-rose-100, .bg-emerald-50, .bg-emerald-50\/70, .bg-emerald-100
+) :is(.bg-white, .bg-stone-50, .bg-stone-100, .bg-slate-800, .bg-slate-900\/90) :is(.text-slate-800, .text-slate-700),
+.dark-theme :is(
+  .bg-white\/80, .bg-white\/90, .bg-stone-50\/70, .bg-slate-100, .bg-slate-100\/80, .bg-amber-50,
+  .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-50\/80, .bg-amber-50\/90, .bg-amber-100, .bg-rose-50,
+  .bg-rose-50\/70, .bg-rose-50\/80, .bg-rose-100, .bg-emerald-50, .bg-emerald-50\/70, .bg-emerald-100
+) :is(.bg-white, .bg-stone-50, .bg-stone-100, .bg-slate-800, .bg-slate-900\/90):is(.text-slate-800, .text-slate-700) { color: #F1F5F9 !important; }
+.dark-theme :is(
+  .bg-white\/80, .bg-white\/90, .bg-stone-50\/70, .bg-slate-100, .bg-slate-100\/80, .bg-amber-50,
+  .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-50\/80, .bg-amber-50\/90, .bg-amber-100, .bg-rose-50,
+  .bg-rose-50\/70, .bg-rose-50\/80, .bg-rose-100, .bg-emerald-50, .bg-emerald-50\/70, .bg-emerald-100
+) :is(.bg-white, .bg-stone-50, .bg-stone-100, .bg-slate-800, .bg-slate-900\/90) :is(.text-slate-600, .text-slate-500),
+.dark-theme :is(
+  .bg-white\/80, .bg-white\/90, .bg-stone-50\/70, .bg-slate-100, .bg-slate-100\/80, .bg-amber-50,
+  .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-50\/80, .bg-amber-50\/90, .bg-amber-100, .bg-rose-50,
+  .bg-rose-50\/70, .bg-rose-50\/80, .bg-rose-100, .bg-emerald-50, .bg-emerald-50\/70, .bg-emerald-100
+) :is(.bg-white, .bg-stone-50, .bg-stone-100, .bg-slate-800, .bg-slate-900\/90):is(.text-slate-600, .text-slate-500) { color: #94A3B8 !important; }
+/* 半透明の明るい箱は暗い背景に重なると中間の灰色になり、どの文字色も読みにくくなる。
+   ダークモードでは不透明にして、ライトモードと同じ明るい箱として表示する */
+.dark-theme .bg-white\/80, .dark-theme .bg-white\/90 { background-color: #FFFFFF; }
+.dark-theme .bg-stone-50\/70 { background-color: #FAFAF9; }
+.dark-theme .bg-slate-100\/80 { background-color: #F1F5F9; }
+.dark-theme :is(.bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-50\/80, .bg-amber-50\/90) { background-color: #FFFBEB; }
+.dark-theme :is(.bg-rose-50\/70, .bg-rose-50\/80) { background-color: #FFF1F2; }
+.dark-theme .bg-emerald-50\/70 { background-color: #ECFDF5; }
+/* ごく薄い半透明（/30・/40）は、bg-stone-50 と同じく暗い色に置き換える */
+.dark-theme .bg-stone-50\/40 { background-color: rgb(15 23 42 / 0.4); }
+.dark-theme .bg-stone-50\/30 { background-color: rgb(15 23 42 / 0.3); }

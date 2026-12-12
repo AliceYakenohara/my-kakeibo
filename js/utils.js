@@ -12,6 +12,14 @@ function parseDateLocal(dateStr) {
   return new Date(parts[0], parts[1] - 1, parts[2]);
 }
 
+// n か月後の同じ日。その月に同じ日がなければ月末に丸める（1/31 → 2/28 または 2/29）
+function addMonthsClamped(date, n) {
+  const y = date.getFullYear();
+  const m = date.getMonth() + n;
+  const lastDay = new Date(y, m + 1, 0).getDate();
+  return new Date(y, m, Math.min(date.getDate(), lastDay));
+}
+
 function formatPaydayDate(workYear, workMonth, payDay) {
   const nextYear = workMonth === 12 ? workYear + 1 : workYear;
   const nextMonth = workMonth === 12 ? 1 : workMonth + 1;
@@ -92,5 +100,6 @@ function sanitizeEvent(ev, idx = 0) {
     groupId: ev.groupId || null,
     isSharedImport: Boolean(ev.isSharedImport),
     sharedBadge: ev.sharedBadge || '',
+    subscriptionId: ev.subscriptionId || '',
   };
 }

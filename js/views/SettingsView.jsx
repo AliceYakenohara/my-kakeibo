@@ -14,6 +14,10 @@ function SettingsView({
   darkMode,
   deferredPrompt,
   deleteJob,
+  editingJobId,
+  startEditJob,
+  cancelJobEdit,
+  saveJobEdit,
   deleteSubscription,
   deleteTemplate,
   exportBackup,
@@ -323,7 +327,10 @@ function SettingsView({
                     <span className="w-3 h-3 rounded-full" style={{ backgroundColor: j.color }} />
                     <span className="font-bold text-xs text-slate-800">{j.name}</span>
                   </div>
-                  <button onClick={() => deleteJob(j.id)} className="text-xs text-rose-600 font-medium">削除</button>
+                  <div className="flex items-center space-x-3">
+                    <button onClick={() => startEditJob(j.id)} className="text-xs text-slate-600 font-medium">編集</button>
+                    <button onClick={() => deleteJob(j.id)} className="text-xs text-rose-600 font-medium">削除</button>
+                  </div>
                 </div>
                 <div className="text-[10px] text-slate-500 ml-5">
                   時給: {j.hourlyWage}円 / 交通費: {j.transportFee || 0}円 / 休憩控除: {j.autoBreak ? 'ON' : 'OFF'} / 深夜割増: {j.nightBonus !== false ? 'ON' : 'OFF'}
@@ -346,8 +353,13 @@ function SettingsView({
           </div>
         )}
 
-        <div className="border-t border-stone-100 pt-3 space-y-2.5 text-xs">
-          <div className="font-bold text-slate-600">新しい勤務先を追加</div>
+        <div id="job-form" className="border-t border-stone-100 pt-3 space-y-2.5 text-xs">
+          <div className="font-bold text-slate-600">{editingJobId ? '勤務先を編集' : '新しい勤務先を追加'}</div>
+          {editingJobId && (
+            <div className="text-[11px] text-slate-500">
+              変更はこれから登録するシフトに使われます。登録済みシフトの金額と照合済みの振込額は変わりません。
+            </div>
+          )}
           <input type="text" placeholder="勤務先名（例：カフェ）" value={newJob.name} onChange={e => setNewJob({ ...newJob, name: e.target.value })} className="w-full p-2 border border-stone-200 rounded-xl bg-stone-50" />
           <div className="grid grid-cols-3 gap-2">
             <div>
@@ -385,7 +397,14 @@ function SettingsView({
               <input type="color" value={newJob.color} onChange={e => setNewJob({ ...newJob, color: e.target.value })} className="w-8 h-7 p-0 border border-stone-200 rounded" />
             </div>
           </div>
-          <button onClick={addJob} className="w-full bg-slate-800 hover:bg-slate-700 text-white py-2.5 rounded-xl font-bold mt-2 transition">勤務先を追加</button>
+          {editingJobId ? (
+            <div className="grid grid-cols-2 gap-2 mt-2">
+              <button onClick={cancelJobEdit} className="w-full bg-stone-100 hover:bg-stone-200 text-slate-700 py-2.5 rounded-xl font-bold transition">キャンセル</button>
+              <button onClick={saveJobEdit} className="w-full bg-slate-800 hover:bg-slate-700 text-white py-2.5 rounded-xl font-bold transition">変更を保存</button>
+            </div>
+          ) : (
+            <button onClick={addJob} className="w-full bg-slate-800 hover:bg-slate-700 text-white py-2.5 rounded-xl font-bold mt-2 transition">勤務先を追加</button>
+          )}
         </div>
       </div>
 

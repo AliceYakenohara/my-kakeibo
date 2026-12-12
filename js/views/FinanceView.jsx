@@ -99,6 +99,9 @@ function FinanceView({
               年間累計収入: {yearlyAnalysis.totalAnnualIncome.toLocaleString()}円
             </span>
           </div>
+          <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5">
+            ※ 旧基準（103万円・130万円）による参考値です。現在の基準とは異なります。
+          </div>
 
           <div className="bg-stone-50 p-3 rounded-xl border border-stone-200/70 space-y-1.5">
             <div className="flex justify-between items-center">

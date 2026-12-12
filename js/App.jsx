@@ -1,14 +1,34 @@
 function App() {
   const todayStr = useMemo(() => getLocalDateStr(new Date()), []);
 
-  const initialData = useMemo(() => {
+  // 読み込みに失敗したときは元の文字列を別キーに退避し、空データで上書きしない
+  const initialLoad = useMemo(() => {
+    let raw = null;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
+      raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return { data: {}, error: null };
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('保存データの形式が正しくありません');
+      }
+      return { data: parsed, error: null };
+    } catch (e) {
+      let backupKey = null;
+      if (raw !== null) {
+        try {
+          const baseKey = `${STORAGE_KEY}_broken_backup`;
+          const existing = localStorage.getItem(baseKey);
+          backupKey = existing === null || existing === raw ? baseKey : `${baseKey}_${Date.now()}`;
+          localStorage.setItem(backupKey, raw);
+        } catch {
+          backupKey = null;
+        }
+      }
+      return { data: {}, error: { message: String((e && e.message) || e), backupKey } };
     }
   }, []);
+  const initialData = initialLoad.data;
+  const [loadError, setLoadError] = useState(initialLoad.error);
 
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [selectedDate, setSelectedDate] = useState(() => todayStr);
@@ -16,6 +36,7 @@ function App() {
   const [slideKey, setSlideKey] = useState(0);
   const [slideAnimClass, setSlideAnimClass] = useState('');
   const touchStartXRef = useRef(null);
+  const touchStartYRef = useRef(null);
 
   const [events, setEvents] = useState(() =>
     Array.isArray(initialData.events)
@@ -110,6 +131,8 @@ function App() {
     color: '#2E7D5B',
   });
 
+  const [editingJobId, setEditingJobId] = useState(null);
+
   const [isStatementModalOpen, setIsStatementModalOpen] = useState(false);
   const [statementRawText, setStatementRawText] = useState('');
   const [statementMethodLabel, setStatementMethodLabel] = useState('クレカ');
@@ -163,6 +186,7 @@ function App() {
   }, [toastMsg, undoSnapshot]);
 
   useEffect(() => {
+    if (loadError) return;
     try {
       localStorage.setItem(
         STORAGE_KEY,
@@ -188,7 +212,7 @@ function App() {
   }, [
     events, jobs, monthlyBudget, categoryBudgets, baseBalance, templates,
     subscriptions, paydayActuals, cycleConfig, cycleLogs,
-    hiddenShiftKeys, pinnedShiftKeys, darkMode
+    hiddenShiftKeys, pinnedShiftKeys, darkMode, loadError
   ]);
 
   useEffect(() => {
@@ -801,6 +825,13 @@ function App() {
   const changeMonth = (delta) => {
     setSlideAnimClass(delta > 0 ? 'slide-left' : 'slide-right');
     setSlideKey(k => k + 1);
+    if (viewMode === 'week' || viewMode === 'day') {
+      // 週・日表示は選択中の日付で表示しているので、その日付も同じだけ月を移動する
+      const moved = addMonthsClamped(parseDateLocal(selectedDate), delta);
+      setSelectedDate(getLocalDateStr(moved));
+      setCurrentDate(new Date(moved.getFullYear(), moved.getMonth(), 1));
+      return;
+    }
     setCurrentDate(prev => new Date(prev.getFullYear(), prev.getMonth() + delta, 1));
   };
 
@@ -821,6 +852,7 @@ const handleTouchStart = (e) => {
     }
     if (e.touches && e.touches.length === 1) {
       touchStartXRef.current = e.touches[0].clientX;
+      touchStartYRef.current = e.touches[0].clientY;
     }
   };
 
@@ -831,10 +863,15 @@ const handleTouchStart = (e) => {
       return;
     }
     const endX = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : null;
+    const endY = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientY : null;
     if (endX === null) return;
     const diffX = endX - touchStartXRef.current;
+    const diffY = endY === null || touchStartYRef.current === null ? 0 : endY - touchStartYRef.current;
     touchStartXRef.current = null;
+    touchStartYRef.current = null;
     if (Math.abs(diffX) < 55) return;
+    // 横の移動量が縦の2倍以上のときだけスワイプとみなす（斜めの縦スクロールで切り替わらないように）
+    if (Math.abs(diffX) < Math.abs(diffY) * 2) return;
 
     if (viewMode === 'month') {
       changeMonth(diffX < 0 ? 1 : -1);
@@ -928,7 +965,9 @@ const handleTouchStart = (e) => {
     setEditingId(ev.id);
     setEditGroupScope('single');
     setRepeatOption('none');
-    const tab = ev.isShift ? 'shift' : (Number(ev.amount) > 0 && ev.isAllDay && !ev.isPinned) ? 'finance' : 'schedule';
+    // 複数日の予定は「予定」タブで開く（「収支」タブで保存すると終了日が開始日に縮むため）
+    const isMultiDay = Boolean(ev.endDate) && ev.endDate > ev.date;
+    const tab = ev.isShift ? 'shift' : (Number(ev.amount) > 0 && ev.isAllDay && !ev.isPinned && !isMultiDay) ? 'finance' : 'schedule';
     setModalTab(tab);
     setShowScheduleAmount(tab === 'schedule' && Number(ev.amount) > 0);
     setShowSubItemsPanel(Array.isArray(ev.subItems) && ev.subItems.length > 0);
@@ -942,6 +981,8 @@ const handleTouchStart = (e) => {
   };
 
   const switchModalTab = (tab) => {
+    // 新規登録で「バイト」タブから離れたときは支出に戻す（バイトタブで収入扱いになっているため）
+    const resetToExpense = !editingId && modalTab === 'shift' && tab !== 'shift' ? { isExpense: true } : {};
     setModalTab(tab);
     if (tab === 'shift') {
       setNewEvent(prev => ({
@@ -959,11 +1000,13 @@ const handleTouchStart = (e) => {
         isShift: false,
         isAllDay: true,
         color: prev.color === '#2E7D5B' ? '#C28540' : prev.color,
+        ...resetToExpense,
       }));
     } else {
       setNewEvent(prev => ({
         ...prev,
         isShift: false,
+        ...resetToExpense,
       }));
     }
   };
@@ -1005,6 +1048,10 @@ const handleTouchStart = (e) => {
   };
 
   const handleQuickShiftRegister = (pat, targetDateOverride = null) => {
+    if (pat.startTime === pat.endTime) {
+      showToast('⚠️ 出勤と退勤が同じ時刻です。時刻を確認してください');
+      return;
+    }
     const targetDate = targetDateOverride || (viewMode === 'day' || viewMode === 'week' ? selectedDate : todayStr);
     const job = jobs.find(j => j.id === pat.jobId);
     const calc = job ? calcShiftDetails(pat.startTime, pat.endTime, job) : null;
@@ -1054,8 +1101,21 @@ const handleTouchStart = (e) => {
 
   const applySubscriptionsToCurrentMonth = () => {
     if (subscriptions.length === 0) return;
+    // 同じ月に反映済みの固定費は飛ばす（subscriptionId がない以前の反映分はタイトルとメモで判定）
+    const isApplied = (list, sub) => list.some(ev =>
+      typeof ev.date === 'string' && ev.date.startsWith(monthPrefix) &&
+      (ev.subscriptionId
+        ? ev.subscriptionId === sub.id
+        : ev.memo === '固定費・サブスク自動反映' && ev.title === `[固定費] ${sub.name}`)
+    );
+    const targets = subscriptions.filter(sub => !isApplied(events, sub));
+    if (targets.length === 0) {
+      showToast(`${month}月分の固定費はすべて反映済みです`);
+      return;
+    }
+    const skipped = subscriptions.length - targets.length;
     const maxDay = new Date(year, month, 0).getDate();
-    const created = subscriptions.map((sub, idx) => {
+    const created = targets.map((sub, idx) => {
       const day = Math.min(Number(sub.dayOfMonth) || 1, maxDay);
       const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       return {
@@ -1076,10 +1136,18 @@ const handleTouchStart = (e) => {
         reminder: 'none',
         isPinned: false,
         groupId: null,
+        subscriptionId: sub.id,
       };
     });
-    setEvents(prev => [...created, ...prev]);
-    showToast(`${month}月分に固定費 ${created.length}件を反映しました`);
+    // 連続で押された場合にも二重登録しないよう、最新の一覧でもう一度確かめる
+    setEvents(prev => [
+      ...created.filter(ev => !isApplied(prev, subscriptions.find(s => s.id === ev.subscriptionId))),
+      ...prev,
+    ]);
+    showToast(
+      `${month}月分に固定費 ${created.length}件を反映しました` +
+      (skipped > 0 ? `（反映済みの${skipped}件は飛ばしました）` : '')
+    );
   };
 
   const handleSaveEvent = (e) => {
@@ -1090,6 +1158,10 @@ const handleTouchStart = (e) => {
       const job = jobs.find(j => j.id === finalEvent.jobId);
       if (!job) {
         showToast('勤務先を選択してください');
+        return;
+      }
+      if (finalEvent.startTime === finalEvent.endTime) {
+        showToast('⚠️ 出勤と退勤が同じ時刻です。時刻を確認してください');
         return;
       }
       const calc = calcShiftDetails(finalEvent.startTime, finalEvent.endTime, job);
@@ -1183,11 +1255,11 @@ const handleTouchStart = (e) => {
       const spanDays = Math.max(0, Math.round((baseEnd - baseStart) / 86400000));
 
       const batch = Array.from({ length: count }, (_, idx) => {
-        const s = new Date(baseStart);
+        let s = new Date(baseStart);
         if (repeatOption === 'weekly_4') {
           s.setDate(s.getDate() + idx * 7);
         } else {
-          s.setMonth(s.getMonth() + idx);
+          s = addMonthsClamped(baseStart, idx);
         }
         const eDate = new Date(s);
         eDate.setDate(eDate.getDate() + spanDays);
@@ -1337,7 +1409,52 @@ const handleTouchStart = (e) => {
   };
 
   const deleteJob = (id) => {
+    const job = jobs.find(j => j.id === id);
+    if (!window.confirm(`勤務先「${job ? job.name : ''}」を削除しますか？\n登録済みのシフトは削除されません。`)) return;
     setJobs(prev => prev.filter(j => j.id !== id));
+    if (editingJobId === id) cancelJobEdit();
+    showToast('勤務先を削除しました');
+  };
+
+  // 勤務先の編集：追加フォームに値を読み込んで編集する。
+  // 登録済みシフトの金額（events の amount）と照合済み振込額（paydayActuals）には触れない。
+  const startEditJob = (id) => {
+    const job = jobs.find(j => j.id === id);
+    if (!job) return;
+    setEditingJobId(id);
+    setNewJob({
+      name: job.name || '',
+      hourlyWage: Number(job.hourlyWage) || 0,
+      transportFee: Number(job.transportFee) || 0,
+      payDay: Number(job.payDay) || 25,
+      autoBreak: Boolean(job.autoBreak),
+      nightBonus: job.nightBonus !== false,
+      color: job.color || '#2E7D5B',
+    });
+    setTimeout(() => {
+      const el = document.getElementById('job-form');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  };
+
+  const cancelJobEdit = () => {
+    setEditingJobId(null);
+    setNewJob({
+      name: '',
+      hourlyWage: 1200,
+      transportFee: 0,
+      payDay: 25,
+      autoBreak: true,
+      nightBonus: true,
+      color: '#2E7D5B',
+    });
+  };
+
+  const saveJobEdit = () => {
+    if (!newJob.name.trim()) return;
+    setJobs(prev => prev.map(j => (j.id === editingJobId ? { ...j, ...newJob, name: newJob.name.trim() } : j)));
+    cancelJobEdit();
+    showToast('勤務先を更新しました（登録済みシフトの金額は変わりません）');
   };
 
   const updateJobPayDay = (id, payDayVal) => {
@@ -1584,6 +1701,8 @@ const handleTouchStart = (e) => {
   const importBackup = () => {
     try {
       const parsed = JSON.parse(backupText);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid');
+      if (!window.confirm('現在のデータをバックアップの内容で上書きします。元に戻せません。復元しますか？')) return;
       if (Array.isArray(parsed.events)) setEvents(parsed.events.map((e, i) => sanitizeEvent(e, i)).filter(Boolean));
       if (Array.isArray(parsed.jobs)) setJobs(parsed.jobs);
       if (typeof parsed.monthlyBudget === 'number') setMonthlyBudget(parsed.monthlyBudget);
@@ -1598,6 +1717,7 @@ const handleTouchStart = (e) => {
       if (Array.isArray(parsed.pinnedShiftKeys)) setPinnedShiftKeys(parsed.pinnedShiftKeys);
       if (typeof parsed.darkMode === 'boolean') setDarkMode(parsed.darkMode);
       setBackupText('');
+      setLoadError(null);
       showToast('バックアップデータを復元しました');
     } catch {
       showToast('データ形式が正しくありません');
@@ -1619,6 +1739,17 @@ const handleTouchStart = (e) => {
     <div className={`max-w-md mx-auto min-h-screen pb-24 shadow-xl relative border-x ${
       darkMode ? 'dark-theme bg-slate-950 border-slate-800' : 'bg-stone-100/70 border-stone-200/80'
     }`}>
+      {loadError && (
+        <div className="bg-rose-700 text-white px-4 py-3 text-xs space-y-1">
+          <div className="font-bold text-sm">⚠️ 保存データを読み込めませんでした</div>
+          <div>
+            元のデータは消さずに残しています。この状態で行った変更は保存されません。
+            {loadError.backupKey && <>（退避先: <span className="font-mono">{loadError.backupKey}</span>）</>}
+          </div>
+          <div className="font-mono break-all opacity-80">{loadError.message}</div>
+        </div>
+      )}
+
       <Toast
         handleUndoDelete={handleUndoDelete}
         toastMsg={toastMsg}
@@ -1793,6 +1924,10 @@ const handleTouchStart = (e) => {
             darkMode={darkMode}
             deferredPrompt={deferredPrompt}
             deleteJob={deleteJob}
+            editingJobId={editingJobId}
+            startEditJob={startEditJob}
+            cancelJobEdit={cancelJobEdit}
+            saveJobEdit={saveJobEdit}
             deleteSubscription={deleteSubscription}
             deleteTemplate={deleteTemplate}
             exportBackup={exportBackup}
