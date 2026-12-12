@@ -426,13 +426,13 @@ function FinanceView({
                 <div className="flex items-center space-x-2.5">
                   {!isViewingShared && !ev.isAutoPayday && (
                     <button onClick={() => toggleComplete(ev.id)} className="text-base text-slate-400 hover:text-slate-700">
-                      {ev.completed ? '☑' : '☐'}
+                      {isEffectivelyDone(ev) ? '☑' : '☐'}
                     </button>
                   )}
                   <div>
                     <div className="text-xs font-bold text-slate-800">{ev.title}</div>
                     <div className="text-[10px] text-slate-400">
-                      {ev.date.slice(5)} ・ {ev.isAutoPayday ? '給料振込' : ev.isShift ? '稼働分(翌月払)' : getCategoryNameByColor(ev.color)} {ev.completed ? '・確定済' : '・予定'}
+                      {ev.date.slice(5)} ・ {ev.isAutoPayday ? '給料振込' : ev.isShift ? '稼働分(翌月払)' : getCategoryNameByColor(ev.color)} {isEffectivelyDone(ev) ? '・確定済' : '・予定'}
                     </div>
                   </div>
                 </div>

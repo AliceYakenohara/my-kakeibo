@@ -28,7 +28,7 @@ function PinnedList({
                   key={ev.id}
                   className={`flex items-center justify-between px-2.5 py-1.5 rounded-xl border text-xs ${
                     darkMode ? 'bg-slate-900/90 border-slate-700' : 'bg-white border-amber-200/70'
-                  } ${ev.completed ? 'opacity-55' : ''}`}
+                  } ${isEffectivelyDone(ev) ? 'opacity-55' : ''}`}
                 >
                   <div className="flex items-center space-x-2 min-w-0 flex-1">
                     <button
@@ -36,7 +36,7 @@ function PinnedList({
                       onClick={() => toggleComplete(ev.id)}
                       className="text-base text-slate-400 hover:text-emerald-600 shrink-0"
                     >
-                      {ev.completed ? '☑' : '☐'}
+                      {isEffectivelyDone(ev) ? '☑' : '☐'}
                     </button>
                     <div
                       onClick={() => {
@@ -50,7 +50,7 @@ function PinnedList({
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded text-white shrink-0" style={{ backgroundColor: ev.color }}>
                         {ev.date.slice(5)}
                       </span>
-                      <span className={`font-bold truncate ${ev.completed ? 'line-through text-slate-400' : 'text-slate-800'}`}>
+                      <span className={`font-bold truncate ${isEffectivelyDone(ev) ? 'line-through text-slate-400' : 'text-slate-800'}`}>
                         {ev.title}
                       </span>
                     </div>

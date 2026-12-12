@@ -1,5 +1,20 @@
 function App() {
-  const todayStr = useMemo(() => getLocalDateStr(new Date()), []);
+  // 開いたまま日付をまたいでも「今日」が更新されるようにする
+  const [todayStr, setTodayStr] = useState(() => getLocalDateStr(new Date()));
+  useEffect(() => {
+    const refresh = () => {
+      const now = getLocalDateStr(new Date());
+      setTodayStr(prev => (prev === now ? prev : now));
+    };
+    const timer = setInterval(refresh, 60000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
 
   // 読み込みに失敗したときは元の文字列を別キーに退避し、空データで上書きしない
   const initialLoad = useMemo(() => {
@@ -230,8 +245,10 @@ function App() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
 
-    const shareParam = params.get('share');
+    // 新形式（#share=）を優先し、旧形式（?share=）も読む。旧形式は + が空白に化けるので戻す
+    const shareParam = hashParams.get('share') || (params.get('share') || '').replace(/ /g, '+');
     if (shareParam) {
       try {
         const decoded = JSON.parse(decodeURIComponent(escape(atob(shareParam))));
@@ -253,7 +270,7 @@ function App() {
 
     const addExpParam = params.get('add_expense');
     if (addExpParam) {
-      const amt = Math.abs(Number(addExpParam)) || 0;
+      const amt = parseAmountText(addExpParam);
       const titleParam = params.get('title') || 'キャッシュレス決済';
       const methodParam = params.get('method') || '';
       const dateParam = params.get('date') && /^\d{4}-\d{2}-\d{2}$/.test(params.get('date'))
@@ -299,7 +316,7 @@ function App() {
         window.history.replaceState({}, '', window.location.pathname);
       }
     }
-  }, [todayStr]);
+  }, []); // 起動時のURLだけを見る（日付が変わって再実行されないように）
 
   useEffect(() => {
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
@@ -459,7 +476,7 @@ function App() {
       if (amt <= 0) return;
       const signed = ev.isExpense ? -amt : amt;
       projectedDelta += signed;
-      if (ev.completed || (ev.date && ev.date <= todayStr)) {
+      if (isEffectivelyDone(ev, todayStr)) {
         currentDelta += signed;
       }
     });
@@ -907,16 +924,38 @@ const handleTouchStart = (e) => {
   };
 
   const downloadICS = (ev) => {
-    const dtStart = ev.date.replace(/-/g, '') + (ev.isAllDay || !ev.startTime ? '' : 'T' + ev.startTime.replace(':', '') + '00');
-    const dtEnd = (ev.endDate || ev.date).replace(/-/g, '') + (ev.isAllDay || !ev.endTime ? '' : 'T' + ev.endTime.replace(':', '') + '00');
+    const esc = (t) => String(t || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+    const ymd = (d) => d.replace(/-/g, '');
+    const isAllDay = ev.isAllDay || !ev.startTime;
+    // 終日予定の DTEND は「終了日の翌日」を書く決まり（そのまま書くと1日短くなる）
+    const endNextDate = parseDateLocal(ev.endDate || ev.date);
+    endNextDate.setDate(endNextDate.getDate() + 1);
+    const endNext = getLocalDateStr(endNextDate);
+    const dtStart = ymd(ev.date) + (isAllDay ? '' : 'T' + ev.startTime.replace(':', '') + '00');
+    const dtEnd = isAllDay
+      ? ymd(endNext)
+      : ymd(ev.endDate || ev.date) + 'T' + (ev.endTime || ev.startTime).replace(':', '') + '00';
+    // アラーム：リマインド設定の分数だけ前。終日予定はアプリと同じく 9:00 を基準にする。未設定なら開始時刻。
+    const offset = ev.reminder && ev.reminder !== 'none' ? Number(ev.reminder) || 0 : 0;
+    const triggerMins = (isAllDay ? 9 * 60 : 0) - offset;
+    const trigger = `${triggerMins < 0 ? '-' : ''}PT${Math.abs(triggerMins)}M`;
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
     const icsContent = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
+      'PRODID:-//kakeibo-calendar//JA',
       'BEGIN:VEVENT',
-      `SUMMARY:${ev.title}`,
-      ev.isAllDay ? `DTSTART;VALUE=DATE:${dtStart}` : `DTSTART:${dtStart}`,
-      ev.isAllDay ? `DTEND;VALUE=DATE:${dtEnd}` : `DTEND:${dtEnd}`,
-      `DESCRIPTION:${(ev.memo || '').replace(/\n/g, '\\n')}`,
+      `UID:${ev.id}@kakeibo-calendar`,
+      `DTSTAMP:${stamp}`,
+      `SUMMARY:${esc(ev.title)}`,
+      isAllDay ? `DTSTART;VALUE=DATE:${dtStart}` : `DTSTART:${dtStart}`,
+      isAllDay ? `DTEND;VALUE=DATE:${dtEnd}` : `DTEND:${dtEnd}`,
+      `DESCRIPTION:${esc(ev.memo)}`,
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${esc(ev.title)}`,
+      `TRIGGER:${trigger}`,
+      'END:VALARM',
       'END:VEVENT',
       'END:VCALENDAR',
     ].join('\r\n');
@@ -1290,7 +1329,14 @@ const handleTouchStart = (e) => {
   };
 
   const toggleComplete = (id) => {
-    setEvents(prev => prev.map(ev => (ev.id === id ? { ...ev, completed: !ev.completed } : ev)));
+    // 金額付きの予定は、表示中のチェック状態を反転する。
+    // 今日以前の予定のチェックを外したら残高から外し（balanceExcluded）、付け直したら戻す。
+    setEvents(prev => prev.map(ev => {
+      if (ev.id !== id) return ev;
+      const next = !isEffectivelyDone(ev, todayStr);
+      const isPastOrToday = typeof ev.date === 'string' && ev.date <= todayStr;
+      return { ...ev, completed: next, balanceExcluded: !next && isPastOrToday && usesBalanceRule(ev) };
+    }));
   };
 
   const togglePinEvent = (id) => {
@@ -1462,45 +1508,20 @@ const handleTouchStart = (e) => {
   };
 
   const handleAnalyzeStatement = () => {
-    const lines = statementRawText.split('\n').map(l => l.trim()).filter(Boolean);
-    const results = [];
-    const currentYear = new Date().getFullYear();
-
-    lines.forEach((line, idx) => {
-      const dateMatch = line.match(/(20\d{2})[\/\-年](\d{1,2})[\/\-月](\d{1,2})/) || line.match(/(\d{1,2})[\/\-月](\d{1,2})日?/);
-      const amountMatch = line.match(/([0-9,]{2,})\s*円/) || line.match(/,\s*([0-9]{2,})\s*$/) || line.match(/￥\s*([0-9,]+)/);
-
-      if (amountMatch) {
-        let parsedDate = todayStr;
-        if (dateMatch) {
-          if (dateMatch.length === 4) {
-            parsedDate = `${dateMatch[1]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[3]).padStart(2, '0')}`;
-          } else if (dateMatch.length === 3) {
-            parsedDate = `${currentYear}-${String(dateMatch[1]).padStart(2, '0')}-${String(dateMatch[2]).padStart(2, '0')}`;
-          }
-        }
-        const amount = Number(amountMatch[1].replace(/,/g, ''));
-        let cleanedTitle = line
-          .replace(/(20\d{2})[\/\-年](\d{1,2})[\/\-月](\d{1,2})日?/g, '')
-          .replace(/(\d{1,2})[\/\-月](\d{1,2})日?/g, '')
-          .replace(/([0-9,]{2,})\s*円/g, '')
-          .replace(/￥\s*([0-9,]+)/g, '')
-          .replace(/,/g, ' ')
-          .trim();
-        if (!cleanedTitle) cleanedTitle = 'カード・電子マネー利用';
-        const finalTitle = statementMethodLabel.trim() ? `[${statementMethodLabel.trim()}] ${cleanedTitle}` : cleanedTitle;
-
-        const dup = events.find(ev => ev.isExpense && ev.date === parsedDate && Number(ev.amount) === amount);
-        results.push({
-          id: `stmt_${Date.now()}_${idx}`,
-          date: parsedDate,
-          amount,
-          title: finalTitle,
-          selected: !dup,
-          isDuplicate: Boolean(dup),
-          duplicateReason: dup ? `同日・同額「${dup.title}」が登録済` : '',
-        });
-      }
+    const parsed = parseStatementText(statementRawText, todayStr, new Date().getFullYear());
+    const results = parsed.map(({ idx, date, amount, title }) => {
+      const cleanedTitle = title || 'カード・電子マネー利用';
+      const finalTitle = statementMethodLabel.trim() ? `[${statementMethodLabel.trim()}] ${cleanedTitle}` : cleanedTitle;
+      const dup = events.find(ev => ev.isExpense && ev.date === date && Number(ev.amount) === amount);
+      return {
+        id: `stmt_${Date.now()}_${idx}`,
+        date,
+        amount,
+        title: finalTitle,
+        selected: !dup,
+        isDuplicate: Boolean(dup),
+        duplicateReason: dup ? `同日・同額「${dup.title}」が登録済` : '',
+      };
     });
 
     setParsedStatements(results);
@@ -1563,7 +1584,8 @@ const handleTouchStart = (e) => {
       });
 
     const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(targetList))));
-    const url = `${window.location.origin}${window.location.pathname}?share=${encoded}`;
+    // # 以降はサーバーに送られないため、共有データを # 形式で渡す
+    const url = `${window.location.origin}${window.location.pathname}#share=${encodeURIComponent(encoded)}`;
     setGeneratedShareUrl(url);
   };
 
@@ -1637,36 +1659,48 @@ const handleTouchStart = (e) => {
   };
 
   const handleImportCSV = () => {
-    const lines = csvImportText.split('\n').map(l => l.trim()).filter(Boolean);
-    if (lines.length === 0) return;
+    const rows = parseCSV(csvImportText);
+    if (rows.length === 0) return;
     const imported = [];
-    lines.forEach((line, idx) => {
-      if (idx === 0 && (line.includes('日付') || line.toLowerCase().includes('date'))) return;
-      const cols = line.split(',').map(c => c.replace(/^"|"$/g, '').trim());
-      if (cols.length < 4) return;
-      const dateVal = cols[0].replace(/\//g, '-');
-      if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(dateVal)) return;
+    const colorByCategory = (name) => (COLOR_PALETTE.find(c => c.name === name) || {}).color;
+    const normDateOf = (v) => {
+      const dateVal = toHalfWidth(v || '').replace(/\//g, '-');
+      if (!/^\d{4}-\d{1,2}-\d{1,2}$/.test(dateVal)) return null;
       const [y, m, d] = dateVal.split('-');
-      const normDate = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+      return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    };
+    rows.forEach((cols, idx) => {
+      if (idx === 0 && (cols[0].includes('日付') || cols[0].toLowerCase().includes('date'))) return;
+      if (cols.length < 4) return;
+      const normDate = normDateOf(cols[0]);
+      if (!normDate) return;
+      const endDateRaw = normDateOf(cols[1]);
       const typeStr = cols[2] || '支出';
       const titleStr = cols[3] || 'CSV取込';
-      const amtVal = Math.abs(Number((cols[4] || '0').replace(/[^0-9.-]/g, ''))) || 0;
-      const isExp = typeStr !== '収入' && typeStr !== 'バイト';
+      const amtVal = parseAmountText(cols[4] || '0');
+      const isSchedule = typeStr === '予定';
+      const isShift = typeStr === 'バイト';
+      const isExp = typeStr === '支出' || (!isSchedule && !isShift && typeStr !== '収入');
+      const startTime = /^\d{1,2}:\d{2}$/.test(cols[6] || '') ? cols[6].padStart(5, '0') : '';
+      const endTime = /^\d{1,2}:\d{2}$/.test(cols[7] || '') ? cols[7].padStart(5, '0') : '';
+      const categoryColor = colorByCategory(cols[5]);
+      const defaultColor = isSchedule ? '#3E7B67' : isShift ? '#2E7D5B' : isExp ? '#C28540' : '#2E7D5B';
+      const doneCol = cols[8];
 
       imported.push({
         id: `csv_${Date.now()}_${idx}`,
         title: titleStr,
         date: normDate,
-        endDate: normDate,
-        isAllDay: true,
-        startTime: '',
-        endTime: '',
-        color: isExp ? '#C28540' : '#2E7D5B',
+        endDate: endDateRaw && endDateRaw >= normDate ? endDateRaw : normDate,
+        isAllDay: !(startTime && endTime),
+        startTime,
+        endTime,
+        color: categoryColor || defaultColor,
         amount: amtVal,
-        isExpense: isExp,
-        isShift: false,
-        completed: true,
-        memo: cols[9] || 'CSVインポート',
+        isExpense: isSchedule ? true : isExp,
+        isShift,
+        completed: doneCol === '済' ? true : doneCol === '未' ? false : !isSchedule,
+        memo: cols[9] !== undefined ? cols[9] : 'CSVインポート',
         subItems: [],
         reminder: 'none',
         isPinned: false,

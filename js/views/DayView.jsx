@@ -197,7 +197,7 @@ function DayView({
             return (
               <div
                 key={ev.id}
-                className={`p-3.5 rounded-2xl shadow-sm transition ${ev.completed && !isPayday ? 'opacity-55' : ''}`}
+                className={`p-3.5 rounded-2xl shadow-sm transition ${isEffectivelyDone(ev) && !isPayday ? 'opacity-55' : ''}`}
                 style={
                   isPayday
                     ? {
@@ -222,7 +222,7 @@ function DayView({
                   <div className="flex items-start space-x-3 flex-1">
                     {!isViewingShared && !isPayday && (
                       <button onClick={() => toggleComplete(ev.id)} className="text-slate-400 hover:text-slate-700 text-lg mt-0.5">
-                        {ev.completed ? '☑' : '☐'}
+                        {isEffectivelyDone(ev) ? '☑' : '☐'}
                       </button>
                     )}
                     <div className="flex-1">
@@ -250,7 +250,7 @@ function DayView({
                             {ev.sharedBadge || '共有'}
                           </span>
                         )}
-                        <span className={`font-bold text-sm ${ev.completed && !isPayday ? 'line-through text-slate-400' : 'text-slate-800'}`}>
+                        <span className={`font-bold text-sm ${isEffectivelyDone(ev) && !isPayday ? 'line-through text-slate-400' : 'text-slate-800'}`}>
                           {ev.title}
                         </span>
                         {hasReminder && (

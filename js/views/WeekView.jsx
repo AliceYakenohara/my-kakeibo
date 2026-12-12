@@ -86,7 +86,7 @@ function WeekView({
                         <span className="text-[10px] text-slate-400 shrink-0">
                           {ev.isAllDay ? '終日' : ev.startTime}
                         </span>
-                        <span className={`font-bold truncate ${ev.completed && !ev.isAutoPayday ? 'line-through text-slate-400' : 'text-slate-700'}`}>
+                        <span className={`font-bold truncate ${isEffectivelyDone(ev) && !ev.isAutoPayday ? 'line-through text-slate-400' : 'text-slate-700'}`}>
                           {ev.title}
                         </span>
                       </div>

@@ -101,5 +101,134 @@ function sanitizeEvent(ev, idx = 0) {
     isSharedImport: Boolean(ev.isSharedImport),
     sharedBadge: ev.sharedBadge || '',
     subscriptionId: ev.subscriptionId || '',
+    balanceExcluded: Boolean(ev.balanceExcluded),
   };
+}
+
+// 残高ルールの対象：金額があり、シフト・自動給料日以外の予定
+function usesBalanceRule(ev) {
+  return Boolean(ev) && !ev.isShift && !ev.isAutoPayday && Number(ev.amount) > 0;
+}
+
+// 完了扱いか（チェック表示と残高反映に使う）
+// 金額付きの予定は、今日以前なら自動で反映。チェックを外した（balanceExcluded）ものは外す。
+function isEffectivelyDone(ev, todayStr = getLocalDateStr()) {
+  if (!ev) return false;
+  if (!usesBalanceRule(ev)) return Boolean(ev.completed);
+  if (ev.completed) return true;
+  return typeof ev.date === 'string' && ev.date <= todayStr && !ev.balanceExcluded;
+}
+
+// 全角数字・全角記号を半角にそろえる
+function toHalfWidth(str) {
+  return String(str || '')
+    .replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/[，]/g, ',')
+    .replace(/[．]/g, '.')
+    .replace(/[／]/g, '/')
+    .replace(/[－−]/g, '-');
+}
+
+// 「¥650」「￥1,280」「650円」などの金額文字列を数値にする（読めなければ 0）
+function parseAmountText(str) {
+  const cleaned = toHalfWidth(str).replace(/[¥￥円,\s]/g, '');
+  const n = Math.abs(Number(cleaned));
+  return isFinite(n) ? Math.round(n) : 0;
+}
+
+// CSV テキストを行・列に分ける（"..." 内のカンマ・改行・"" に対応）
+function parseCSV(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+  const src = String(text || '').replace(/^﻿/, '');
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (src[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else {
+        field += c;
+      }
+    } else if (c === '"') {
+      inQuotes = true;
+    } else if (c === ',') {
+      row.push(field); field = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && src[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      if (row.some(v => v.trim() !== '')) rows.push(row);
+      row = [];
+    } else {
+      field += c;
+    }
+  }
+  row.push(field);
+  if (row.some(v => v.trim() !== '')) rows.push(row);
+  return rows.map(r => r.map(v => v.trim()));
+}
+
+// 明細テキストから日付・店名・金額を取り出す
+// ・日付と金額が別の行にあるときは、直前に出てきた日付を使う
+// ・店名だけの行があれば、次の金額行の店名に使う
+function parseStatementText(text, todayStr, currentYear) {
+  const LABEL_RE = /^(ご?利用日|ご?利用先|ご?利用店舗?名?|店名|加盟店名?|ご?利用金額|金額|お支払い?金額|日付|内容)\s*[:：]?\s*/;
+  const FULL_DATE_RE = /(20\d{2})[\/\-年.](\d{1,2})[\/\-月.](\d{1,2})日?/;
+  const SHORT_DATE_RE = /(?:^|[^\d])(\d{1,2})[\/月](\d{1,2})日?/;
+  const AMOUNT_RES = [
+    /[¥￥]\s*([0-9][0-9,]*)/,
+    /([0-9][0-9,]*)\s*円/,
+    /,\s*([0-9][0-9,]*)\s*$/,
+  ];
+  const results = [];
+  let lastDate = null;
+  let lastText = '';
+
+  String(text || '').split('\n').forEach((rawLine, idx) => {
+    let line = toHalfWidth(rawLine).replace(/"/g, '').trim();
+    if (!line) return;
+
+    let date = null;
+    const full = line.match(FULL_DATE_RE);
+    if (full) {
+      date = `${full[1]}-${String(full[2]).padStart(2, '0')}-${String(full[3]).padStart(2, '0')}`;
+      line = line.replace(full[0], ' ');
+    } else {
+      const short = line.match(SHORT_DATE_RE);
+      if (short && Number(short[1]) >= 1 && Number(short[1]) <= 12) {
+        date = `${currentYear}-${String(short[1]).padStart(2, '0')}-${String(short[2]).padStart(2, '0')}`;
+        line = line.replace(short[0].replace(/^[^\d]/, ''), ' ');
+      }
+    }
+    if (date) lastDate = date;
+
+    let amountMatch = null;
+    for (const re of AMOUNT_RES) {
+      amountMatch = line.match(re);
+      if (amountMatch) break;
+    }
+
+    const cleanText = (s) => s
+      .replace(LABEL_RE, '')
+      .replace(/[,\t]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s:：\-・]+|[\s:：\-・]+$/g, '')
+      .trim();
+
+    if (!amountMatch) {
+      const t = cleanText(line);
+      if (t) lastText = t;
+      return;
+    }
+
+    const amount = Number(amountMatch[1].replace(/,/g, ''));
+    if (!amount) return;
+    let title = cleanText(line.replace(amountMatch[0], ' '));
+    if (!title && lastText) title = lastText;
+    lastText = '';
+    results.push({ idx, date: date || lastDate || todayStr, amount, title });
+  });
+  return results;
 }
