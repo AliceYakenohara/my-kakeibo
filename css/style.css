@@ -1,0 +1,24 @@
+* { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif; background: #F5F5F4; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+@keyframes slideLeft { from { opacity: 0.4; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes slideRight { from { opacity: 0.4; transform: translateX(-16px); } to { opacity: 1; transform: translateX(0); } }
+.slide-left { animation: slideLeft 0.18s ease-out; }
+.slide-right { animation: slideRight 0.18s ease-out; }
+.dark-theme { color: #F1F5F9; }
+.dark-theme header,
+.dark-theme nav,
+.dark-theme .bg-white { background-color: #1E293B !important; color: #F1F5F9; }
+.dark-theme .bg-stone-50 { background-color: #0F172A !important; }
+.dark-theme .bg-stone-100 { background-color: #334155 !important; }
+.dark-theme .border-stone-200,
+.dark-theme .border-stone-200\/80,
+.dark-theme .border-stone-100 { border-color: #334155 !important; }
+.dark-theme .text-slate-800,
+.dark-theme .text-slate-700 { color: #F1F5F9 !important; }
+.dark-theme .text-slate-600,
+.dark-theme .text-slate-500 { color: #94A3B8 !important; }
+.dark-theme input,
+.dark-theme select,
+.dark-theme textarea { background-color: #0F172A !important; color: #F1F5F9 !important; border-color: #475569 !important; }
