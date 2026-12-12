@@ -1,5 +1,7 @@
 function SettingsView({
   addJob,
+  autoApplySubscriptions,
+  setAutoApplySubscriptions,
   addSubscription,
   addTemplate,
   applySubscriptionsToCurrentMonth,
@@ -138,6 +140,19 @@ function SettingsView({
             月額合計: {monthlySubTotal.toLocaleString()}円
           </span>
         </div>
+
+        <label className="flex items-center justify-between bg-stone-50 border border-stone-200/70 rounded-xl p-2.5 mb-3 cursor-pointer text-xs">
+          <span>
+            <span className="font-bold text-slate-700">毎月自動で反映する</span>
+            <span className="block text-[10px] text-slate-500">アプリを開いたときに今月分を登録します（反映済み・削除済みの分は登録しません）</span>
+          </span>
+          <input
+            type="checkbox"
+            className="accent-slate-700 w-4 h-4 shrink-0 ml-2"
+            checked={autoApplySubscriptions}
+            onChange={e => setAutoApplySubscriptions(e.target.checked)}
+          />
+        </label>
 
         {subscriptions.length > 0 && (
           <div className="space-y-1.5">
@@ -333,7 +348,7 @@ function SettingsView({
                   </div>
                 </div>
                 <div className="text-[10px] text-slate-500 ml-5">
-                  時給: {j.hourlyWage}円 / 交通費: {j.transportFee || 0}円 / 休憩控除: {j.autoBreak ? 'ON' : 'OFF'} / 深夜割増: {j.nightBonus !== false ? 'ON' : 'OFF'}
+                  時給: {j.hourlyWage}円 / 交通費: {j.transportFee || 0}円 / {Number(j.closingDay) > 0 ? `${j.closingDay}日締め` : '月末締め'} / 休憩控除: {j.autoBreak ? 'ON' : 'OFF'} / 深夜割増: {j.nightBonus !== false ? 'ON' : 'OFF'}
                 </div>
                 <div className="ml-5 flex items-center space-x-2 text-xs">
                   <span className="text-[11px] font-bold text-slate-600">翌月の給料振込日:</span>
@@ -384,6 +399,24 @@ function SettingsView({
               </select>
             </div>
           </div>
+          <div className="flex items-center space-x-2">
+            <label className="text-[10px] text-slate-400 shrink-0">締め日</label>
+            <select
+              value={newJob.closingDay || 0}
+              onChange={e => setNewJob({ ...newJob, closingDay: Number(e.target.value) })}
+              className="flex-1 p-2 border border-stone-200 rounded-xl bg-stone-50 font-bold"
+            >
+              <option value={0}>月末締め</option>
+              {Array.from({ length: 28 }).map((_, i) => (
+                <option key={i + 1} value={i + 1}>{i + 1}日締め</option>
+              ))}
+            </select>
+          </div>
+          {Number(newJob.closingDay) > 0 && (
+            <div className="text-[10px] text-slate-500">
+              例：{newJob.closingDay}日締めなら、前月{Number(newJob.closingDay) + 1}日〜当月{newJob.closingDay}日の勤務分が、翌月{newJob.payDay >= 31 ? '末日' : `${newJob.payDay}日`}に振り込まれます。
+            </div>
+          )}
           <div className="space-y-1.5 pt-1 text-slate-700">
             <label className="flex items-center space-x-1.5 cursor-pointer">
               <input type="checkbox" className="accent-slate-700" checked={newJob.autoBreak} onChange={e => setNewJob({ ...newJob, autoBreak: e.target.checked })} />

@@ -102,6 +102,10 @@ function App() {
     Array.isArray(initialData.pinnedShiftKeys) ? initialData.pinnedShiftKeys : []
   );
   const [darkMode, setDarkMode] = useState(() => Boolean(initialData.darkMode));
+  const [autoApplySubscriptions, setAutoApplySubscriptions] = useState(() => Boolean(initialData.autoApplySubscriptions));
+  const [subscriptionAutoLog, setSubscriptionAutoLog] = useState(() =>
+    Array.isArray(initialData.subscriptionAutoLog) ? initialData.subscriptionAutoLog : []
+  );
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalTab, setModalTab] = useState('schedule');
@@ -141,6 +145,7 @@ function App() {
     hourlyWage: 1200,
     transportFee: 0,
     payDay: 25,
+    closingDay: 0,
     autoBreak: true,
     nightBonus: true,
     color: '#2E7D5B',
@@ -219,6 +224,8 @@ function App() {
           hiddenShiftKeys,
           pinnedShiftKeys,
           darkMode,
+          autoApplySubscriptions,
+          subscriptionAutoLog,
         })
       );
     } catch (e) {
@@ -227,7 +234,7 @@ function App() {
   }, [
     events, jobs, monthlyBudget, categoryBudgets, baseBalance, templates,
     subscriptions, paydayActuals, cycleConfig, cycleLogs,
-    hiddenShiftKeys, pinnedShiftKeys, darkMode, loadError
+    hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog, loadError
   ]);
 
   useEffect(() => {
@@ -358,9 +365,10 @@ function App() {
     const groups = {};
     events.forEach(ev => {
       if (!ev.isShift || !ev.date || Number(ev.amount) <= 0) return;
-      const [wy, wm] = ev.date.split('-').map(Number);
-      if (!wy || !wm) return;
       const job = jobs.find(j => j.id === ev.jobId);
+      const closingDay = job ? Number(job.closingDay) || 0 : 0;
+      const { year: wy, month: wm } = getPayCycle(ev.date, closingDay);
+      if (!wy || !wm) return;
       const jobKey = job ? job.id : `legacy_${ev.title}`;
       const jobName = job ? job.name : ev.title.replace(/^バイト[:：]\s*/, '') || 'バイト';
       const payDay = job ? Number(job.payDay) || 25 : 25;
@@ -374,6 +382,7 @@ function App() {
           workMonth: wm,
           jobName,
           payDay,
+          closingDay,
           color,
           calculatedTotal: 0,
           shiftCount: 0,
@@ -390,7 +399,7 @@ function App() {
       return {
         id: `auto_payday_${g.groupKey}`,
         paydayKey: g.groupKey,
-        title: `給料日（${g.jobName}・${g.workMonth}月分）`,
+        title: `給料日（${g.jobName}・${g.closingDay ? `${g.workMonth}/${g.closingDay}締め分` : `${g.workMonth}月分`}）`,
         date: paydayStr,
         endDate: paydayStr,
         isAllDay: true,
@@ -404,7 +413,7 @@ function App() {
         isShift: false,
         isAutoPayday: true,
         completed: paydayStr <= todayStr,
-        memo: `${g.workYear}年${g.workMonth}月勤務分（${g.shiftCount}回稼働）の給与振込${hasActual ? '【実振込額照合済】' : '【計算見込】'}`,
+        memo: `${g.closingDay ? `${g.workYear}年${g.workMonth}月${g.closingDay}日締め` : `${g.workYear}年${g.workMonth}月`}勤務分（${g.shiftCount}回稼働）の給与振込${hasActual ? '【実振込額照合済】' : '【計算見込】'}`,
         subItems: [],
         reminder: 'none',
         isPinned: false,
@@ -789,6 +798,23 @@ function App() {
       });
   };
 
+  // 収支の「前回」候補：最近登録した支出・収入（同じ名前は1つにまとめる）
+  const recentFinanceEntries = useMemo(() => {
+    const seen = new Set();
+    const list = [];
+    for (const ev of events) {
+      if (list.length >= 6) break;
+      if (!ev || ev.isShift || !(Number(ev.amount) > 0) || !ev.title) continue;
+      if (ev.subscriptionId || ev.memo === '固定費・サブスク自動反映') continue;
+      if (ev.endDate && ev.endDate > ev.date) continue;
+      const key = `${ev.isExpense ? 'e' : 'i'}_${ev.title}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({ key, title: ev.title, amount: Number(ev.amount), color: ev.color, isExpense: ev.isExpense !== false });
+    }
+    return list;
+  }, [events]);
+
   const dayEvents = useMemo(() => getEventsForDate(selectedDate), [allDisplayEvents, selectedDate]);
 
   const filteredFinanceList = useMemo(() => {
@@ -1138,25 +1164,19 @@ const handleTouchStart = (e) => {
     );
   };
 
-  const applySubscriptionsToCurrentMonth = () => {
-    if (subscriptions.length === 0) return;
-    // 同じ月に反映済みの固定費は飛ばす（subscriptionId がない以前の反映分はタイトルとメモで判定）
-    const isApplied = (list, sub) => list.some(ev =>
-      typeof ev.date === 'string' && ev.date.startsWith(monthPrefix) &&
-      (ev.subscriptionId
-        ? ev.subscriptionId === sub.id
-        : ev.memo === '固定費・サブスク自動反映' && ev.title === `[固定費] ${sub.name}`)
-    );
-    const targets = subscriptions.filter(sub => !isApplied(events, sub));
-    if (targets.length === 0) {
-      showToast(`${month}月分の固定費はすべて反映済みです`);
-      return;
-    }
-    const skipped = subscriptions.length - targets.length;
-    const maxDay = new Date(year, month, 0).getDate();
-    const created = targets.map((sub, idx) => {
+  // 同じ月に反映済みの固定費か（subscriptionId がない以前の反映分はタイトルとメモで判定）
+  const isSubscriptionApplied = (list, sub, prefix) => Boolean(sub) && list.some(ev =>
+    typeof ev.date === 'string' && ev.date.startsWith(prefix) &&
+    (ev.subscriptionId
+      ? ev.subscriptionId === sub.id
+      : ev.memo === '固定費・サブスク自動反映' && ev.title === `[固定費] ${sub.name}`)
+  );
+
+  const buildSubscriptionEvents = (targetYear, targetMonth, subs) => {
+    const maxDay = new Date(targetYear, targetMonth, 0).getDate();
+    return subs.map((sub, idx) => {
       const day = Math.min(Number(sub.dayOfMonth) || 1, maxDay);
-      const dateStr = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const dateStr = `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
       return {
         id: `sub_ev_${Date.now()}_${idx}`,
         title: `[固定費] ${sub.name}`,
@@ -1178,16 +1198,52 @@ const handleTouchStart = (e) => {
         subscriptionId: sub.id,
       };
     });
-    // 連続で押された場合にも二重登録しないよう、最新の一覧でもう一度確かめる
+  };
+
+  // 一覧に追加する。連続で呼ばれても二重登録しないよう、最新の一覧でもう一度確かめる
+  const addSubscriptionEvents = (created, prefix) => {
     setEvents(prev => [
-      ...created.filter(ev => !isApplied(prev, subscriptions.find(s => s.id === ev.subscriptionId))),
+      ...created.filter(ev => !isSubscriptionApplied(prev, subscriptions.find(s => s.id === ev.subscriptionId), prefix)),
       ...prev,
     ]);
+  };
+
+  const applySubscriptionsToCurrentMonth = () => {
+    if (subscriptions.length === 0) return;
+    const targets = subscriptions.filter(sub => !isSubscriptionApplied(events, sub, monthPrefix));
+    if (targets.length === 0) {
+      showToast(`${month}月分の固定費はすべて反映済みです`);
+      return;
+    }
+    const skipped = subscriptions.length - targets.length;
+    const created = buildSubscriptionEvents(year, month, targets);
+    addSubscriptionEvents(created, monthPrefix);
     showToast(
       `${month}月分に固定費 ${created.length}件を反映しました` +
       (skipped > 0 ? `（反映済みの${skipped}件は飛ばしました）` : '')
     );
   };
+
+  // 固定費の自動反映：オンなら、今月（実際の今日の月）の分をアプリを開いたときに反映する。
+  // 一度自動で処理した固定費は記録し（subscriptionAutoLog）、反映後に削除しても再登録しない。
+  useEffect(() => {
+    if (!autoApplySubscriptions || loadError || isViewingShared || subscriptions.length === 0) return;
+    const [ty, tm] = todayStr.split('-').map(Number);
+    const prefix = `${ty}-${String(tm).padStart(2, '0')}`;
+    const pending = subscriptions.filter(sub => !subscriptionAutoLog.includes(`${prefix}_${sub.id}`));
+    if (pending.length === 0) return;
+    const targets = pending.filter(sub => !isSubscriptionApplied(events, sub, prefix));
+    if (targets.length > 0) {
+      addSubscriptionEvents(buildSubscriptionEvents(ty, tm, targets), prefix);
+      showToast(`${tm}月分の固定費 ${targets.length}件を自動で反映しました`);
+    }
+    // 記録は今月分だけ残す（増え続けないように）
+    setSubscriptionAutoLog(prev => [
+      ...prev.filter(k => k.startsWith(prefix + '_')),
+      ...pending.map(sub => `${prefix}_${sub.id}`),
+    ]);
+  }, [autoApplySubscriptions, subscriptions, todayStr, loadError, isViewingShared]);
+
 
   const handleSaveEvent = (e) => {
     e.preventDefault();
@@ -1447,6 +1503,7 @@ const handleTouchStart = (e) => {
       hourlyWage: 1200,
       transportFee: 0,
       payDay: 25,
+      closingDay: 0,
       autoBreak: true,
       nightBonus: true,
       color: '#2E7D5B',
@@ -1473,6 +1530,7 @@ const handleTouchStart = (e) => {
       hourlyWage: Number(job.hourlyWage) || 0,
       transportFee: Number(job.transportFee) || 0,
       payDay: Number(job.payDay) || 25,
+      closingDay: Number(job.closingDay) || 0,
       autoBreak: Boolean(job.autoBreak),
       nightBonus: job.nightBonus !== false,
       color: job.color || '#2E7D5B',
@@ -1490,6 +1548,7 @@ const handleTouchStart = (e) => {
       hourlyWage: 1200,
       transportFee: 0,
       payDay: 25,
+      closingDay: 0,
       autoBreak: true,
       nightBonus: true,
       color: '#2E7D5B',
@@ -1721,7 +1780,7 @@ const handleTouchStart = (e) => {
     const payload = JSON.stringify({
       events, jobs, monthlyBudget, categoryBudgets, baseBalance, templates,
       subscriptions, paydayActuals, cycleConfig, cycleLogs,
-      hiddenShiftKeys, pinnedShiftKeys, darkMode
+      hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog
     });
     try {
       await navigator.clipboard.writeText(payload);
@@ -1750,6 +1809,8 @@ const handleTouchStart = (e) => {
       if (Array.isArray(parsed.hiddenShiftKeys)) setHiddenShiftKeys(parsed.hiddenShiftKeys);
       if (Array.isArray(parsed.pinnedShiftKeys)) setPinnedShiftKeys(parsed.pinnedShiftKeys);
       if (typeof parsed.darkMode === 'boolean') setDarkMode(parsed.darkMode);
+      if (typeof parsed.autoApplySubscriptions === 'boolean') setAutoApplySubscriptions(parsed.autoApplySubscriptions);
+      if (Array.isArray(parsed.subscriptionAutoLog)) setSubscriptionAutoLog(parsed.subscriptionAutoLog);
       setBackupText('');
       setLoadError(null);
       showToast('バックアップデータを復元しました');
@@ -1943,6 +2004,8 @@ const handleTouchStart = (e) => {
 
         {viewMode === 'settings' && (
           <SettingsView
+            autoApplySubscriptions={autoApplySubscriptions}
+            setAutoApplySubscriptions={setAutoApplySubscriptions}
             addJob={addJob}
             addSubscription={addSubscription}
             addTemplate={addTemplate}
@@ -2090,6 +2153,7 @@ const handleTouchStart = (e) => {
 
       {isModalOpen && (
         <EventModal
+          recentFinanceEntries={recentFinanceEntries}
           applyShiftHistoryToForm={applyShiftHistoryToForm}
           applyTemplateToForm={applyTemplateToForm}
           bulkTargetMonth={bulkTargetMonth}

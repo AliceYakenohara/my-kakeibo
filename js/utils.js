@@ -232,3 +232,12 @@ function parseStatementText(text, todayStr, currentYear) {
   });
   return results;
 }
+
+// 勤務日がどの締め月に入るか。closingDay が 0・未設定・31 以上なら月末締め（勤務月そのまま）。
+// 例：15日締めなら 11/16〜12/15 の勤務が「12月締め分」
+function getPayCycle(dateStr, closingDay) {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  const c = Number(closingDay) || 0;
+  if (c <= 0 || c >= 31 || d <= c) return { year: y, month: m };
+  return m === 12 ? { year: y + 1, month: 1 } : { year: y, month: m + 1 };
+}

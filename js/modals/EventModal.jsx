@@ -1,4 +1,5 @@
 function EventModal({
+  recentFinanceEntries,
   applyShiftHistoryToForm,
   applyTemplateToForm,
   bulkTargetMonth,
@@ -111,6 +112,23 @@ function EventModal({
               >
                 <span className="w-2 h-2 rounded-full" style={{ backgroundColor: tpl.color }} />
                 <span>{tpl.title} ({tpl.amount}円)</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {!editingId && modalTab === 'finance' && recentFinanceEntries.length > 0 && (
+          <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar">
+            <span className="text-[10px] font-bold text-slate-400 whitespace-nowrap">🕘 前回:</span>
+            {recentFinanceEntries.map(item => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => applyTemplateToForm(item)}
+                className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold whitespace-nowrap flex items-center space-x-1 border border-stone-200/70"
+              >
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: item.color }} />
+                <span>{item.title} ({item.isExpense ? '' : '+'}{Number(item.amount).toLocaleString()}円)</span>
               </button>
             ))}
           </div>
@@ -296,13 +314,33 @@ function EventModal({
               <div>
                 <label className="block text-slate-500 font-bold mb-1">金額 (円)</label>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="numeric"
                   placeholder="0"
-                  value={newEvent.amount || ''}
-                  onChange={e => setNewEvent({ ...newEvent, amount: Number(e.target.value) })}
+                  value={newEvent.amount ? Number(newEvent.amount).toLocaleString() : ''}
+                  onChange={e => setNewEvent({ ...newEvent, amount: parseAmountText(e.target.value) })}
                   className="w-full p-3 border border-stone-200 rounded-xl font-bold text-lg bg-stone-50 text-right"
                   required
                 />
+                <div className="flex items-center gap-1.5 mt-1.5">
+                  {[100, 500, 1000, 5000].map(step => (
+                    <button
+                      key={step}
+                      type="button"
+                      onClick={() => setNewEvent({ ...newEvent, amount: (Number(newEvent.amount) || 0) + step })}
+                      className="flex-1 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-slate-700 text-[11px] font-bold border border-stone-200/70"
+                    >
+                      +{step.toLocaleString()}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setNewEvent({ ...newEvent, amount: 0 })}
+                    className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-slate-500 text-[11px] font-bold border border-stone-200/70"
+                  >
+                    クリア
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2">
