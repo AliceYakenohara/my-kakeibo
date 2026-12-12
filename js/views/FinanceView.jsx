@@ -1,4 +1,7 @@
 function FinanceView({
+  wageAnalysis,
+  birthDate,
+  setBirthDate,
   accountStats,
   applySubscriptionsToCurrentMonth,
   autoPaydayEvents,
@@ -92,53 +95,12 @@ function FinanceView({
       )}
 
       {!isViewingShared && (
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-stone-200/80 space-y-3 text-xs">
-          <div className="flex justify-between items-center">
-            <h2 className="text-sm font-bold text-slate-800">🎓 {year}年 103万・130万の壁メーター</h2>
-            <span className="text-[10px] bg-stone-100 text-slate-600 px-2 py-0.5 rounded-full font-bold">
-              年間累計収入: {yearlyAnalysis.totalAnnualIncome.toLocaleString()}円
-            </span>
-          </div>
-          <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1.5">
-            ※ 旧基準（103万円・130万円）による参考値です。現在の基準とは異なります。
-          </div>
-
-          <div className="bg-stone-50 p-3 rounded-xl border border-stone-200/70 space-y-1.5">
-            <div className="flex justify-between items-center">
-              <span className="font-bold text-slate-700">103万円の壁（扶養控除・所得税）</span>
-              <span className={`font-bold text-[11px] ${yearlyAnalysis.rem103 >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
-                {yearlyAnalysis.rem103 >= 0 ? `残り ${yearlyAnalysis.rem103.toLocaleString()}円` : `${Math.abs(yearlyAnalysis.rem103).toLocaleString()}円 超過`}
-              </span>
-            </div>
-            <div className="w-full h-2.5 bg-stone-200 rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  yearlyAnalysis.pct103 >= 100 ? 'bg-rose-600' : yearlyAnalysis.pct103 >= 85 ? 'bg-amber-500' : 'bg-emerald-600'
-                }`}
-                style={{ width: `${yearlyAnalysis.pct103}%` }}
-              />
-            </div>
-            <div className="text-[10px] text-slate-400 text-right">{yearlyAnalysis.pct103}% 達成</div>
-          </div>
-
-          <div className="bg-stone-50 p-3 rounded-xl border border-stone-200/70 space-y-1.5">
-            <div className="flex justify-between items-center">
-              <span className="font-bold text-slate-700">130万円の壁（社会保険の扶養）</span>
-              <span className={`font-bold text-[11px] ${yearlyAnalysis.rem130 >= 0 ? 'text-sky-700' : 'text-rose-600'}`}>
-                {yearlyAnalysis.rem130 >= 0 ? `残り ${yearlyAnalysis.rem130.toLocaleString()}円` : `${Math.abs(yearlyAnalysis.rem130).toLocaleString()}円 超過`}
-              </span>
-            </div>
-            <div className="w-full h-2.5 bg-stone-200 rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all duration-300 ${
-                  yearlyAnalysis.pct130 >= 100 ? 'bg-rose-600' : yearlyAnalysis.pct130 >= 85 ? 'bg-amber-500' : 'bg-sky-600'
-                }`}
-                style={{ width: `${yearlyAnalysis.pct130}%` }}
-              />
-            </div>
-            <div className="text-[10px] text-slate-400 text-right">{yearlyAnalysis.pct130}% 達成</div>
-          </div>
-        </div>
+        <IncomeWallNavi
+          year={year}
+          wageAnalysis={wageAnalysis}
+          birthDate={birthDate}
+          setBirthDate={setBirthDate}
+        />
       )}
 
       {!isViewingShared && (

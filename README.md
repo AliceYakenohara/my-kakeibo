@@ -23,7 +23,7 @@ css/style.css
 js/boot.js              起動失敗時の表示
 js/constants.js         定数と React フックの取り出し
 js/utils.js             日付・給料日・給与計算・sanitizeEvent
-js/components/*.jsx     ErrorBoundary, CategoryDonutChart, Header, PinnedList, NavBar, Toast, QuickMenu
+js/components/*.jsx     ErrorBoundary, CategoryDonutChart, Header, PinnedList, NavBar, Toast, QuickMenu, IncomeWallNavi
 js/views/*.jsx          Month, Week, Day, Finance, Search, Settings
 js/modals/*.jsx         Event, Share, Import, Statement, Reconcile, DeleteConfirm
 js/App.jsx              state と操作ロジック

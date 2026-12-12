@@ -102,6 +102,9 @@ function App() {
     Array.isArray(initialData.pinnedShiftKeys) ? initialData.pinnedShiftKeys : []
   );
   const [darkMode, setDarkMode] = useState(() => Boolean(initialData.darkMode));
+  const [profile, setProfile] = useState(() =>
+    initialData.profile && typeof initialData.profile === 'object' ? initialData.profile : {}
+  );
   const [autoApplySubscriptions, setAutoApplySubscriptions] = useState(() => Boolean(initialData.autoApplySubscriptions));
   const [subscriptionAutoLog, setSubscriptionAutoLog] = useState(() =>
     Array.isArray(initialData.subscriptionAutoLog) ? initialData.subscriptionAutoLog : []
@@ -226,6 +229,7 @@ function App() {
           darkMode,
           autoApplySubscriptions,
           subscriptionAutoLog,
+          profile,
         })
       );
     } catch (e) {
@@ -234,7 +238,7 @@ function App() {
   }, [
     events, jobs, monthlyBudget, categoryBudgets, baseBalance, templates,
     subscriptions, paydayActuals, cycleConfig, cycleLogs,
-    hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog, loadError
+    hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog, profile, loadError
   ]);
 
   useEffect(() => {
@@ -500,6 +504,33 @@ function App() {
   const budgetPercent = monthlyBudget > 0 ? Math.min(100, Math.round((monthlyStats.expense / monthlyBudget) * 100)) : 0;
   const isOverBudget = monthlyBudget > 0 && monthlyStats.expense > monthlyBudget;
   const isNearBudget = monthlyBudget > 0 && !isOverBudget && budgetPercent >= 80;
+
+  // 年収の壁ナビ用：給料日がその年に入るシフトの総支給額（見込み）。通勤手当は税の判定から除く
+  const wageAnalysis = useMemo(() => {
+    const yearStr = String(year);
+    const r = { grossPaid: 0, grossLanding: 0, taxablePaid: 0, taxableLanding: 0 };
+    events.forEach(ev => {
+      if (!ev || !ev.isShift || typeof ev.date !== 'string' || !(Number(ev.amount) > 0)) return;
+      const job = jobs.find(j => j.id === ev.jobId);
+      const cycle = getPayCycle(ev.date, job ? job.closingDay : 0);
+      const payday = formatPaydayDate(cycle.year, cycle.month, job ? Number(job.payDay) || 25 : 25);
+      if (!payday.startsWith(yearStr)) return;
+      const gross = Number(ev.amount) || 0;
+      const transport = ev.shiftMeta && ev.shiftMeta.transport !== undefined
+        ? Number(ev.shiftMeta.transport) || 0
+        : (job ? Number(job.transportFee) || 0 : 0);
+      const taxable = Math.max(0, gross - transport);
+      r.grossLanding += gross;
+      r.taxableLanding += taxable;
+      if (payday <= todayStr) {
+        r.grossPaid += gross;
+        r.taxablePaid += taxable;
+      }
+    });
+    return r;
+  }, [events, jobs, year, todayStr]);
+
+  const setBirthDate = (birthDate) => setProfile(prev => ({ ...prev, birthDate }));
 
   const yearlyAnalysis = useMemo(() => {
     const yearStr = String(year);
@@ -1780,7 +1811,7 @@ const handleTouchStart = (e) => {
     const payload = JSON.stringify({
       events, jobs, monthlyBudget, categoryBudgets, baseBalance, templates,
       subscriptions, paydayActuals, cycleConfig, cycleLogs,
-      hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog
+      hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog, profile
     });
     try {
       await navigator.clipboard.writeText(payload);
@@ -1811,6 +1842,7 @@ const handleTouchStart = (e) => {
       if (typeof parsed.darkMode === 'boolean') setDarkMode(parsed.darkMode);
       if (typeof parsed.autoApplySubscriptions === 'boolean') setAutoApplySubscriptions(parsed.autoApplySubscriptions);
       if (Array.isArray(parsed.subscriptionAutoLog)) setSubscriptionAutoLog(parsed.subscriptionAutoLog);
+      if (parsed.profile && typeof parsed.profile === 'object') setProfile(parsed.profile);
       setBackupText('');
       setLoadError(null);
       showToast('バックアップデータを復元しました');
@@ -1954,6 +1986,9 @@ const handleTouchStart = (e) => {
 
         {viewMode === 'finance' && (
           <FinanceView
+            wageAnalysis={wageAnalysis}
+            birthDate={profile.birthDate || ''}
+            setBirthDate={setBirthDate}
             accountStats={accountStats}
             applySubscriptionsToCurrentMonth={applySubscriptionsToCurrentMonth}
             autoPaydayEvents={autoPaydayEvents}
