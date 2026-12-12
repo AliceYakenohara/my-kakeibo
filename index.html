@@ -5,41 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="家計簿" />
+  <meta name="theme-color" content="#1E293B" />
   <title>予定＆家計簿・バイト管理</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js"></script>
-  <link rel="stylesheet" href="css/style.css?v=20261213-10" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <script src="vendor/tailwindcss.js"></script>
+  <script src="vendor/react.production.min.js"></script>
+  <script src="vendor/react-dom.production.min.js"></script>
+  <link rel="stylesheet" href="css/style.css?v=20261213-11" />
 </head>
 <body>
   <div id="root"></div>
 
-  <script src="js/boot.js?v=20261213-10"></script>
-  <script src="js/constants.js?v=20261213-10"></script>
-  <script src="js/utils.js?v=20261213-10"></script>
-
-  <script type="text/babel" data-presets="react" src="js/components/ErrorBoundary.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/components/CategoryDonutChart.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/components/Toast.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/components/Header.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/components/PinnedList.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/components/NavBar.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/components/QuickMenu.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/components/IncomeWallNavi.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/views/MonthView.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/views/WeekView.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/views/DayView.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/views/FinanceView.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/views/SearchView.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/views/SettingsView.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/modals/EventModal.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/modals/ShareModal.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/modals/ImportModal.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/modals/StatementModal.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/modals/ReconcileModal.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/modals/DeleteConfirmModal.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/App.jsx?v=20261213-10"></script>
-  <script type="text/babel" data-presets="react" src="js/main.jsx?v=20261213-10"></script>
+  <script src="js/boot.js?v=20261213-11"></script>
+  <script src="js/constants.js?v=20261213-11"></script>
+  <script src="js/utils.js?v=20261213-11"></script>
+  <!-- JSX のファイル一覧と読み込み順は js/app-files.js。変換済みコードを保存して2回目以降は速く起動する -->
+  <script src="js/app-files.js?v=20261213-11"></script>
+  <script src="js/loader.js?v=20261213-11"></script>
 </body>
 </html>

@@ -22,11 +22,11 @@
       var status = [
         'React: ' + (typeof window.React !== 'undefined' ? 'OK' : '未読込'),
         'ReactDOM: ' + (typeof window.ReactDOM !== 'undefined' ? 'OK' : '未読込'),
-        'Babel: ' + (typeof window.Babel !== 'undefined' ? 'OK' : '未読込')
+        '画面ファイル: ' + (window.__appLoadInfo ? 'OK' : '未読込')
       ];
       showFatalBox(
         '画面の描画が開始されませんでした',
-        'コードの結合漏れ、または通信環境によるCDN読み込み失敗の可能性があります。\n\n' + status.join(' / ')
+        '通信環境などでファイルを読み込めなかった可能性があります。再読み込みしてください。\n\n' + status.join(' / ')
       );
     }
   }, 12000);
