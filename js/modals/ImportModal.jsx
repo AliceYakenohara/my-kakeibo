@@ -12,6 +12,20 @@ function ImportModal({
   toggleImportSelection,
   toggleSelectAllImport,
 }) {
+  const showAppHint = !isStandaloneApp();
+
+  // ホーム画面のアプリへ渡せるよう、表示中の予定から共有リンクを作り直してコピーする
+  const copyLinkForApp = async () => {
+    try {
+      const encoded = await encodeSharePayload(sharedEvents);
+      const url = `${window.location.origin}${window.location.pathname}#s=${encoded}`;
+      await navigator.clipboard.writeText(url);
+      alert('リンクをコピーしました。ホーム画面のアプリを開き、右上の「共有URL」→「受け取った共有リンクを取り込む」に貼り付けてください。');
+    } catch (e) {
+      alert('コピーできませんでした。届いたリンクを長押ししてコピーし、アプリに貼り付けてください。');
+    }
+  };
+
   return (
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center">
       <div className="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 space-y-4 max-h-[90vh] flex flex-col shadow-2xl">
@@ -21,6 +35,20 @@ function ImportModal({
         </div>
 
         <div className="overflow-y-auto flex-1 space-y-4 text-xs pr-1">
+          {showAppHint && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-900 p-3 rounded-2xl space-y-2">
+              <div className="text-[11px]">
+                ホーム画面に追加したアプリを使っている場合、ここで取り込んでもアプリ側には入りません（保存場所が別のため）。アプリに入れるときは、リンクをコピーしてアプリで貼り付けてください。
+              </div>
+              <button
+                type="button"
+                onClick={copyLinkForApp}
+                className="w-full bg-amber-600 hover:bg-amber-700 text-white py-2 rounded-xl font-bold transition"
+              >
+                アプリ用にリンクをコピー
+              </button>
+            </div>
+          )}
           <div className="bg-stone-50 border border-stone-200/80 p-3.5 rounded-2xl space-y-3">
             <div className="font-bold text-slate-800">1. カレンダーでの表示スタイル</div>
 

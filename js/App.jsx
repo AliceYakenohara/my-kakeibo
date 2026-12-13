@@ -254,36 +254,56 @@ function App() {
     return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
   }, []);
 
+  // 共有された予定を「共有カレンダー閲覧中」として表示する
+  const openSharedEvents = (decoded) => {
+    const sanitizedList = (Array.isArray(decoded) ? decoded : [])
+      .map((item, idx) => sanitizeEvent(item, idx))
+      .filter(Boolean);
+    if (sanitizedList.length === 0) return false;
+    setSharedEvents(sanitizedList);
+    setSelectedImportIds(sanitizedList.map(item => item.id));
+    setIsViewingShared(true);
+    if (sanitizedList[0]?.date) {
+      setSelectedDate(sanitizedList[0].date);
+      const [y, m] = sanitizedList[0].date.split('-').map(Number);
+      if (y && m) setCurrentDate(new Date(y, m - 1, 1));
+    }
+    return true;
+  };
+
+  // 貼り付けた共有リンクを読み込む（ホーム画面のアプリはリンクから直接開けないため）
+  const openSharedFromText = async (text) => {
+    try {
+      const decoded = await parseShareLinkText(text);
+      if (decoded === null) {
+        showToast('共有リンクが見つかりませんでした');
+        return false;
+      }
+      if (!openSharedEvents(decoded)) {
+        showToast('共有リンクに予定が入っていませんでした');
+        return false;
+      }
+      setIsShareModalOpen(false);
+      setIsImportModalOpen(true);
+      return true;
+    } catch (e) {
+      console.error('Share parse error:', e);
+      showToast('共有リンクを読み込めませんでした（途中で切れている可能性があります）');
+      return false;
+    }
+  };
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
 
-    // 新形式（#share=）を優先し、旧形式（?share=）も読む。旧形式は + が空白に化けるので戻す
-    // 短い形式（#s=）が最新。#share= と ?share= は以前に作ったリンク用
-    const shortShareParam = hashParams.get('s');
-    const shareParam = hashParams.get('share') || (params.get('share') || '').replace(/ /g, '+');
-    if (shortShareParam || shareParam) {
-      (shortShareParam
-        ? decodeSharePayload(shortShareParam)
-        : Promise.resolve().then(() => JSON.parse(decodeURIComponent(escape(atob(shareParam))))))
-      .then(decoded => {
-        if (Array.isArray(decoded)) {
-          const sanitizedList = decoded.map((item, idx) => sanitizeEvent(item, idx)).filter(Boolean);
-          setSharedEvents(sanitizedList);
-          setSelectedImportIds(sanitizedList.map(item => item.id));
-          setIsViewingShared(true);
-          if (sanitizedList[0]?.date) {
-            setSelectedDate(sanitizedList[0].date);
-            const [y, m] = sanitizedList[0].date.split('-').map(Number);
-            if (y && m) setCurrentDate(new Date(y, m - 1, 1));
-          }
-        }
-      })
+    // 共有リンク（#s= が最新、#share= と ?share= は以前に作ったリンク）を開いたとき
+    parseShareLinkText(window.location.href)
+      .then(decoded => { if (decoded) openSharedEvents(decoded); })
       .catch(e => {
         console.error('Share parse error:', e);
         showToast('共有リンクを読み込めませんでした');
       });
-    }
 
     const addExpParam = params.get('add_expense');
     if (addExpParam) {
@@ -2182,6 +2202,7 @@ const handleTouchStart = (e) => {
         <ShareModal
           copyShareUrl={copyShareUrl}
           createShareLink={createShareLink}
+          openSharedFromText={openSharedFromText}
           generatedShareUrl={generatedShareUrl}
           month={month}
           selectedDate={selectedDate}

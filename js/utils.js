@@ -316,3 +316,28 @@ async function decodeSharePayload(str) {
     return ev;
   });
 }
+
+// 共有リンク（またはそれを含む文章）から予定の配列を取り出す。共有データが無ければ null
+async function parseShareLinkText(text) {
+  const str = String(text || '').trim();
+  const short = str.match(/[#?&]s=([A-Za-z0-9_-]+)/);
+  if (short) return decodeSharePayload(short[1]);
+  const old = str.match(/[#?&]share=([A-Za-z0-9%+/=_-]+)/);
+  if (old) {
+    let raw = old[1];
+    try { raw = decodeURIComponent(raw); } catch (e) { /* そのまま使う */ }
+    raw = raw.replace(/ /g, '+');
+    const decoded = JSON.parse(decodeURIComponent(escape(atob(raw))));
+    return Array.isArray(decoded) ? decoded : [];
+  }
+  return null;
+}
+
+// ホーム画面に追加したアプリとして開いているか
+function isStandaloneApp() {
+  try {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  } catch (e) {
+    return false;
+  }
+}
