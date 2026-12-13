@@ -1,6 +1,6 @@
 // 画面と Service Worker の両方から読む、アプリのファイル一覧とバージョン。
 // ファイルを更新したら、ここと index.html の ?v= を同じ新しい値にそろえる。
-self.APP_VERSION = '20261213-11';
+self.APP_VERSION = '20261213-12';
 
 // 読み込む順番どおりに並べる（JSX）
 self.APP_JSX_FILES = [

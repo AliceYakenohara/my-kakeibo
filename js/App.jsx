@@ -259,10 +259,14 @@ function App() {
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
 
     // 新形式（#share=）を優先し、旧形式（?share=）も読む。旧形式は + が空白に化けるので戻す
+    // 短い形式（#s=）が最新。#share= と ?share= は以前に作ったリンク用
+    const shortShareParam = hashParams.get('s');
     const shareParam = hashParams.get('share') || (params.get('share') || '').replace(/ /g, '+');
-    if (shareParam) {
-      try {
-        const decoded = JSON.parse(decodeURIComponent(escape(atob(shareParam))));
+    if (shortShareParam || shareParam) {
+      (shortShareParam
+        ? decodeSharePayload(shortShareParam)
+        : Promise.resolve().then(() => JSON.parse(decodeURIComponent(escape(atob(shareParam))))))
+      .then(decoded => {
         if (Array.isArray(decoded)) {
           const sanitizedList = decoded.map((item, idx) => sanitizeEvent(item, idx)).filter(Boolean);
           setSharedEvents(sanitizedList);
@@ -274,9 +278,11 @@ function App() {
             if (y && m) setCurrentDate(new Date(y, m - 1, 1));
           }
         }
-      } catch (e) {
+      })
+      .catch(e => {
         console.error('Share parse error:', e);
-      }
+        showToast('共有リンクを読み込めませんでした');
+      });
     }
 
     const addExpParam = params.get('add_expense');
@@ -1673,10 +1679,10 @@ const handleTouchStart = (e) => {
         return sanitized;
       });
 
-    const encoded = btoa(unescape(encodeURIComponent(JSON.stringify(targetList))));
-    // # 以降はサーバーに送られないため、共有データを # 形式で渡す
-    const url = `${window.location.origin}${window.location.pathname}#share=${encodeURIComponent(encoded)}`;
-    setGeneratedShareUrl(url);
+    // # 以降はサーバーに送られないため、共有データを # 形式で渡す。短くするため圧縮した形式を使う
+    encodeSharePayload(targetList).then(encoded => {
+      setGeneratedShareUrl(`${window.location.origin}${window.location.pathname}#s=${encoded}`);
+    });
   };
 
   const copyShareUrl = async () => {

@@ -241,3 +241,78 @@ function getPayCycle(dateStr, closingDay) {
   if (c <= 0 || c >= 31 || d <= c) return { year: y, month: m };
   return m === 12 ? { year: y + 1, month: 1 } : { year: y, month: m + 1 };
 }
+
+// ===== 共有リンク（短い形式） =====
+// 1件を配列 [日付, 終了日, 開始, 終了, タイトル, 色, 支出なら1, 金額, メモ] にまとめ、
+// 圧縮（対応ブラウザのみ）して URL で使える base64 にする。先頭1文字で形式を区別する。
+//   z = 圧縮あり / j = 圧縮なし
+function bytesToBase64Url(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlToBytes(str) {
+  const b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function pipeBytes(bytes, stream) {
+  const res = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+async function encodeSharePayload(list) {
+  const rows = list.map(ev => {
+    const row = [
+      ev.date,
+      ev.endDate && ev.endDate !== ev.date ? ev.endDate : '',
+      ev.isAllDay ? '' : (ev.startTime || ''),
+      ev.isAllDay ? '' : (ev.endTime || ''),
+      ev.title || '',
+      ev.color || '',
+      ev.isExpense ? 1 : 0,
+      Number(ev.amount) || 0,
+      ev.memo || '',
+    ];
+    // 末尾の空の値は省く
+    while (row.length > 5 && (row[row.length - 1] === '' || row[row.length - 1] === 0)) row.pop();
+    return row;
+  });
+  const bytes = new TextEncoder().encode(JSON.stringify(rows));
+  if (typeof CompressionStream === 'function') {
+    try {
+      return 'z' + bytesToBase64Url(await pipeBytes(bytes, new CompressionStream('deflate-raw')));
+    } catch (e) { /* 圧縮できなければ圧縮なしで作る */ }
+  }
+  return 'j' + bytesToBase64Url(bytes);
+}
+
+async function decodeSharePayload(str) {
+  const kind = str.charAt(0);
+  let bytes = base64UrlToBytes(str.slice(1));
+  if (kind === 'z') bytes = await pipeBytes(bytes, new DecompressionStream('deflate-raw'));
+  else if (kind !== 'j') throw new Error('unknown share format');
+  const rows = JSON.parse(new TextDecoder().decode(bytes));
+  if (!Array.isArray(rows)) return [];
+  return rows.filter(Array.isArray).map(r => {
+    const ev = {
+      date: r[0],
+      endDate: r[1] || r[0],
+      isAllDay: !r[2] && !r[3],
+      startTime: r[2] || '',
+      endTime: r[3] || '',
+      title: r[4] || '',
+      color: r[5] || '#3E7B67',
+      isExpense: r[6] === 1,
+      amount: Number(r[7]) || 0,
+    };
+    if (r[8]) ev.memo = String(r[8]);
+    return ev;
+  });
+}
