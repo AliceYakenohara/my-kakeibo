@@ -55,7 +55,8 @@ function WallBar({ title, sub, value, limit, unitNote, color, landing }) {
   );
 }
 
-function IncomeWallNavi({ year, wageAnalysis, birthDate, setBirthDate }) {
+// bare: 外側の枠と見出しを付けない（収支タブの開閉できる箱の中で使う）
+function IncomeWallNavi({ year, wageAnalysis, birthDate, setBirthDate, bare = false }) {
   const age = ageAtYearEnd(birthDate, year);
   const rulesKnown = WALL_RULES_YEARS.includes(year);
   const a = wageAnalysis;
@@ -64,9 +65,9 @@ function IncomeWallNavi({ year, wageAnalysis, birthDate, setBirthDate }) {
   const insuranceLimit = isStudentAge ? 1500000 : 1300000;
 
   return (
-    <div className="bg-white p-4 rounded-2xl shadow-sm border border-stone-200/80 space-y-3 text-xs">
-      <div className="flex justify-between items-center">
-        <h2 className="text-sm font-bold text-slate-800">🎓 {year}年 年収の壁ナビ</h2>
+    <div className={bare ? 'space-y-3 text-xs' : 'bg-white p-4 rounded-2xl shadow-sm border border-stone-200/80 space-y-3 text-xs'}>
+      <div className={`flex items-center ${bare ? 'justify-end' : 'justify-between'}`}>
+        {!bare && <h2 className="text-sm font-bold text-slate-800">🎓 {year}年 年収の壁ナビ</h2>}
         <span className="text-[10px] bg-stone-100 text-slate-600 px-2 py-0.5 rounded-full font-bold">支給日基準</span>
       </div>
 

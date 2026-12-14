@@ -2,6 +2,12 @@ const { useState, useEffect, useMemo, useRef } = React;
 
 const STORAGE_KEY = 'cal_budget_app_v3';
 
+// 画面の開閉状態など、見た目だけの設定の保存先（本体データとは分ける）
+const UI_STATE_KEY = 'cal_budget_app_v3_ui';
+
+// 最初から開いておく箱（収支タブは「マネー状況」だけ。設定タブはすべて閉じる）
+const DEFAULT_OPEN_FOLDS = { fin_money: true };
+
 const COLOR_PALETTE = [
   { name: '食費・カフェ', color: '#C28540' },
   { name: '日用品・買物', color: '#3E7B67' },

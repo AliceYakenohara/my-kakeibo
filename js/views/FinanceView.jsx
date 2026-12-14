@@ -10,6 +10,8 @@ function FinanceView({
   categoryExpenseBreakdown,
   darkMode,
   filteredFinanceList,
+  isFoldOpen,
+  toggleFold,
   getWithdrawDateOf,
   financeFilter,
   getCategoryNameByColor,
@@ -38,12 +40,25 @@ function FinanceView({
   year,
   yearlyAnalysis,
 }) {
+  const yen = (n) => `${Number(n || 0).toLocaleString()}円`;
+  const man = (n) => `${Math.round((Number(n) || 0) / 1000) / 10}万円`;
+  const fold = (key) => ({ isOpen: isFoldOpen(key), onToggle: () => toggleFold(key) });
+  const yearIncome = yearlyAnalysis.monthlySeries.reduce((sum, m) => sum + m.income, 0);
+  const yearExpense = yearlyAnalysis.monthlySeries.reduce((sum, m) => sum + m.expense, 0);
+  const topCategory = categoryExpenseBreakdown[0];
+  const monthPaydays = autoPaydayEvents.filter(p => p.date.startsWith(monthPrefix));
+  const unreconciled = monthPaydays.filter(p => p.actualAmount === null).length;
+
   return (
     <div className="space-y-3.5">
       {!isViewingShared && (
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-stone-200/80 space-y-3">
-          <div className="flex justify-between items-center">
-            <h2 className="text-sm font-bold text-slate-800">{month}月のマネー状況（3指標）</h2>
+        <Fold
+          id="fin-money"
+          title={`${month}月のマネー状況（3指標）`}
+          summary={`口座 ${yen(accountStats.currentAccountBalance)}・今月使える ${yen(usableRemainingThisMonth)}・稼いだ +${yen(monthlyStats.earnedThisMonth)}`}
+          {...fold('fin_money')}
+        >
+          <div className="flex justify-end">
             <button
               onClick={() => { setStatementRawText(''); setParsedStatements([]); setIsStatementModalOpen(true); }}
               className="text-[11px] bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200/80 px-2.5 py-1 rounded-lg font-bold transition"
@@ -92,24 +107,33 @@ function FinanceView({
               </div>
             </div>
           </div>
-        </div>
+        </Fold>
       )}
 
       {!isViewingShared && (
-        <IncomeWallNavi
-          year={year}
-          wageAnalysis={wageAnalysis}
-          birthDate={birthDate}
-          setBirthDate={setBirthDate}
-        />
+        <Fold
+          id="fin-wall"
+          title={`🎓 ${year}年 年収の壁ナビ`}
+          summary={`支給済み ${man(wageAnalysis.grossPaid)}・予定シフト込みの着地 ${man(wageAnalysis.grossLanding)}`}
+          {...fold('fin_wall')}
+        >
+          <IncomeWallNavi
+            year={year}
+            wageAnalysis={wageAnalysis}
+            birthDate={birthDate}
+            setBirthDate={setBirthDate}
+            bare
+          />
+        </Fold>
       )}
 
       {!isViewingShared && (
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-stone-200/80 space-y-3 text-xs">
-          <div className="flex justify-between items-center">
-            <h2 className="text-sm font-bold text-slate-800">📊 前月（{prevMonth}月）との収支比較</h2>
-            <span className="text-[10px] text-slate-400">同月比ミニグラフ</span>
-          </div>
+        <Fold
+          id="fin-compare"
+          title={`📊 前月（${prevMonth}月）との収支比較`}
+          summary={`支出 前月比 ${monthlyStats.expenseDiff > 0 ? '+' : ''}${yen(monthlyStats.expenseDiff)}・稼いだ金額 前月比 ${monthlyStats.earnedDiff > 0 ? '+' : ''}${yen(monthlyStats.earnedDiff)}`}
+          {...fold('fin_compare')}
+        >
 
           <div className="grid grid-cols-2 gap-2.5">
             <div className="bg-stone-50 p-3 rounded-xl border border-stone-200/60 space-y-1.5">
@@ -154,13 +178,17 @@ function FinanceView({
               </div>
             </div>
           </div>
-        </div>
+        </Fold>
       )}
 
       {!isViewingShared && (
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-stone-200/80 space-y-3 text-xs">
-          <div className="flex justify-between items-center">
-            <h2 className="text-sm font-bold text-slate-800">📈 {year}年 12か月収支推移</h2>
+        <Fold
+          id="fin-trend"
+          title={`📈 ${year}年 12か月収支推移`}
+          summary={`${year}年の収入 ${yen(yearIncome)}・支出 ${yen(yearExpense)}`}
+          {...fold('fin_trend')}
+        >
+          <div className="flex justify-end">
             <div className="flex items-center space-x-2 text-[10px]">
               <span className="flex items-center gap-1"><span className="w-2 h-2 bg-emerald-600 rounded inline-block" />収入</span>
               <span className="flex items-center gap-1"><span className="w-2 h-2 bg-rose-500 rounded inline-block" />支出</span>
@@ -193,26 +221,33 @@ function FinanceView({
               );
             })}
           </div>
-        </div>
+        </Fold>
       )}
 
       {!isViewingShared && (
-        <div className={`p-4 rounded-2xl shadow-sm border space-y-3 transition ${
-          isOverBudget
-            ? 'bg-rose-50/70 border-rose-300'
-            : isNearBudget
-            ? 'bg-amber-50/70 border-amber-300'
-            : 'bg-white border-stone-200/80'
-        }`}>
-          <div className="flex justify-between items-center">
-            <div className="flex items-center space-x-1.5">
-              <h2 className="text-sm font-bold text-slate-800">{month}月の予算管理</h2>
-              {isOverBudget && (
-                <span className="bg-rose-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
-                  全体超過
-                </span>
-              )}
-            </div>
+        <Fold
+          id="fin-budget"
+          className={`p-4 rounded-2xl shadow-sm border transition ${
+            isOverBudget
+              ? 'bg-rose-50/70 border-rose-300'
+              : isNearBudget
+              ? 'bg-amber-50/70 border-amber-300'
+              : 'bg-white border-stone-200/80'
+          }`}
+          title={<>
+            <span>{month}月の予算管理</span>
+            {isOverBudget && (
+              <span className="bg-rose-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+                全体超過
+              </span>
+            )}
+          </>}
+          summary={monthlyBudget > 0
+            ? `支出 ${yen(monthlyStats.expense)} / 予算 ${yen(monthlyBudget)}（${budgetPercent}%）`
+            : `支出 ${yen(monthlyStats.expense)}（予算は未設定）`}
+          {...fold('fin_budget')}
+        >
+          <div className="flex justify-end">
             <button
               onClick={jumpToBudgetSettings}
               className="text-[11px] text-slate-600 hover:text-slate-900 bg-stone-100 px-2.5 py-1 rounded-lg font-bold"
@@ -267,26 +302,32 @@ function FinanceView({
               ))}
             </div>
           )}
-        </div>
+        </Fold>
       )}
 
-      <div className="bg-white p-4 rounded-2xl shadow-sm border border-stone-200/80 space-y-2.5">
-        <div className="flex justify-between items-center">
-          <h2 className="text-sm font-bold text-slate-800">{month}月のカテゴリ別支出内訳</h2>
-          <span className="text-[10px] text-slate-400">カテゴリ色別に自動集計</span>
-        </div>
+      <Fold
+        id="fin-category"
+        title={`${month}月のカテゴリ別支出内訳`}
+        summary={topCategory ? `いちばん多いのは ${topCategory.name} ${yen(topCategory.amount)}（${topCategory.pct}%）` : '今月の支出はまだありません'}
+        {...fold('fin_category')}
+      >
+        <div className="text-right text-[10px] text-slate-400">カテゴリ色別に自動集計</div>
         <CategoryDonutChart
           breakdown={categoryExpenseBreakdown}
           totalExpense={monthlyStats.expense}
           darkMode={darkMode}
         />
-      </div>
+      </Fold>
 
       {!isViewingShared && subscriptions.length > 0 && (
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-stone-200/80 space-y-2.5 text-xs">
+        <Fold
+          id="fin-subs"
+          title="🔄 毎月の固定費・サブスク"
+          summary={`固定費 ${subscriptions.length}件・月${yen(monthlySubTotal)}`}
+          {...fold('fin_subs')}
+        >
           <div className="flex justify-between items-center">
             <div>
-              <h2 className="text-sm font-bold text-slate-800">🔄 毎月の固定費・サブスク</h2>
               <div className="text-[11px] text-slate-500">
                 登録中 {subscriptions.length}件 / 月額合計: <b className="text-rose-600">{monthlySubTotal.toLocaleString()}円</b>
               </div>
@@ -299,12 +340,16 @@ function FinanceView({
               {month}月分に反映
             </button>
           </div>
-        </div>
+        </Fold>
       )}
 
       {!isViewingShared && (jobEarnedBreakdown.length > 0 || monthlyStats.paydayThisMonth > 0 || autoPaydayEvents.some(p => p.date.startsWith(monthPrefix))) && (
-        <div className="bg-white p-4 rounded-2xl shadow-sm border border-stone-200/80 space-y-3">
-          <h2 className="text-sm font-bold text-slate-800">バイト給与・振込額照合</h2>
+        <Fold
+          id="fin-payroll"
+          title="バイト給与・振込額照合"
+          summary={`今月の給料日 ${monthPaydays.length}件${unreconciled > 0 ? `（未照合 ${unreconciled}件）` : ''}・今月稼働 +${yen(monthlyStats.earnedThisMonth)}`}
+          {...fold('fin_payroll')}
+        >
 
           {autoPaydayEvents.filter(p => p.date.startsWith(monthPrefix)).map(p => {
             const diff = p.actualAmount !== null ? p.actualAmount - p.calculatedAmount : 0;
@@ -367,12 +412,16 @@ function FinanceView({
               ))}
             </div>
           )}
-        </div>
+        </Fold>
       )}
 
-      <div className="bg-white p-4 rounded-2xl shadow-sm border border-stone-200/80 space-y-3">
-        <div className="flex justify-between items-center">
-          <h3 className="text-sm font-bold text-slate-800">{month}月の履歴一覧</h3>
+      <Fold
+        id="fin-history"
+        title={`${month}月の履歴一覧`}
+        summary={`${filteredFinanceList.length}件（${financeFilter === 'income' ? '収入・稼働' : financeFilter === 'expense' ? '支出' : 'すべて'}）`}
+        {...fold('fin_history')}
+      >
+        <div className="flex justify-end">
           <div className="flex space-x-1 text-[11px] bg-stone-100 p-1 rounded-lg">
             <button onClick={() => setFinanceFilter('all')} className={`px-2.5 py-0.5 rounded-md ${financeFilter === 'all' ? 'bg-white shadow-sm font-bold text-slate-800' : 'text-slate-500'}`}>すべて</button>
             <button onClick={() => setFinanceFilter('income')} className={`px-2.5 py-0.5 rounded-md ${financeFilter === 'income' ? 'bg-white shadow-sm font-bold text-emerald-700' : 'text-slate-500'}`}>収入・稼働</button>
@@ -424,7 +473,7 @@ function FinanceView({
             ))
           )}
         </div>
-      </div>
+      </Fold>
     </div>
   );
 }

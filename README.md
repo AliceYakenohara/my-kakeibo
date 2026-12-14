@@ -1,7 +1,7 @@
 # 予定＆家計簿・バイト管理
 
 スマホ向けの個人用 Web アプリ（予定管理・家計簿・バイト給与計算）です。
-React 18（UMD）+ Babel Standalone + Tailwind（Play CDN 版）で動き、ビルドは不要です。ライブラリは `vendor/` に同梱しているので、外部の CDN には接続しません。データはブラウザの `localStorage`（キー `cal_budget_app_v3`）にだけ保存されます。
+React 18（UMD）+ Babel Standalone + Tailwind（Play CDN 版）で動き、ビルドは不要です。ライブラリは `vendor/` に同梱しているので、外部の CDN には接続しません。データはブラウザの `localStorage`（キー `cal_budget_app_v3`）にだけ保存されます。収支・設定タブの開閉状態だけは別のキー `cal_budget_app_v3_ui` に保存します。
 
 ## 起動方法
 
@@ -35,7 +35,7 @@ js/constants.js         定数と React フックの取り出し
 js/utils.js             日付・給料日・給与計算・sanitizeEvent・明細/CSV の読み取り
 js/app-files.js         バージョンと、JSX の一覧・読み込み順
 js/loader.js            JSX の変換と、変換済みコードの保存
-js/components/*.jsx     ErrorBoundary, CategoryDonutChart, Header, PinnedList, NavBar, Toast, QuickMenu, IncomeWallNavi
+js/components/*.jsx     ErrorBoundary, Fold, CategoryDonutChart, Header, PinnedList, NavBar, Toast, QuickMenu, IncomeWallNavi, CardSettings, CyclePrediction
 js/views/*.jsx          Month, Week, Day, Finance, Search, Settings
 js/modals/*.jsx         Event, Share, Import, Statement, Reconcile, DeleteConfirm
 js/App.jsx              state と操作ロジック

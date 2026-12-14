@@ -199,6 +199,24 @@ function App() {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [isStandalone, setIsStandalone] = useState(false);
 
+  // 収支・設定タブの開閉状態。本体データとは別のキーに保存する
+  const [foldState, setFoldState] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(UI_STATE_KEY) || '{}');
+      return saved && typeof saved.folds === 'object' && saved.folds ? saved.folds : {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(UI_STATE_KEY, JSON.stringify({ folds: foldState }));
+    } catch {}
+  }, [foldState]);
+  const isFoldOpen = (key) => (key in foldState ? Boolean(foldState[key]) : Boolean(DEFAULT_OPEN_FOLDS[key]));
+  const toggleFold = (key) => setFoldState(prev => ({ ...prev, [key]: !isFoldOpen(key) }));
+  const openFold = (key) => setFoldState(prev => ({ ...prev, [key]: true }));
+
   const showToast = (msg, withUndo = false) => {
     if (!withUndo) setUndoSnapshot(null);
     setToastMsg(msg);
@@ -1072,6 +1090,7 @@ const handleTouchStart = (e) => {
 
   const jumpToBudgetSettings = () => {
     setViewMode('settings');
+    openFold('set_money');
     setHighlightBudgetCard(true);
     setTimeout(() => {
       const el = document.getElementById('budget-settings-card');
@@ -2117,6 +2136,8 @@ const handleTouchStart = (e) => {
 
         {viewMode === 'finance' && (
           <FinanceView
+            isFoldOpen={isFoldOpen}
+            toggleFold={toggleFold}
             getWithdrawDateOf={getWithdrawDateOf}
             wageAnalysis={wageAnalysis}
             birthDate={profile.birthDate || ''}
@@ -2171,6 +2192,8 @@ const handleTouchStart = (e) => {
 
         {viewMode === 'settings' && (
           <SettingsView
+            isFoldOpen={isFoldOpen}
+            toggleFold={toggleFold}
             todayStr={todayStr}
             cards={cards}
             setCards={setCards}
