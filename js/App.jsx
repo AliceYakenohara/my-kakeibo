@@ -789,19 +789,32 @@ function App() {
       .filter(l => l && l.startDate)
       .sort((a, b) => a.startDate.localeCompare(b.startDate));
 
-    let effectiveCycleDays = Number(cycleConfig.avgCycleDays) || 28;
-    if (sorted.length >= 2) {
-      const diffs = [];
-      for (let i = 1; i < sorted.length; i++) {
-        const d1 = parseDateLocal(sorted[i - 1].startDate);
-        const d2 = parseDateLocal(sorted[i].startDate);
-        const diffDays = Math.round((d2 - d1) / 86400000);
-        if (diffDays >= 18 && diffDays <= 50) diffs.push(diffDays);
-      }
-      if (diffs.length > 0) {
-        effectiveCycleDays = Math.round(diffs.reduce((s, v) => s + v, 0) / diffs.length);
-      }
+    // 周期（開始日の間隔）を集める。極端な値（18日未満・50日超）は記録漏れなどとみなして除く
+    const configCycleDays = Number(cycleConfig.avgCycleDays) || 28;
+    const diffs = [];
+    for (let i = 1; i < sorted.length; i++) {
+      const d1 = parseDateLocal(sorted[i - 1].startDate);
+      const d2 = parseDateLocal(sorted[i].startDate);
+      const diffDays = Math.round((d2 - d1) / 86400000);
+      if (diffDays >= 18 && diffDays <= 50) diffs.push(diffDays);
     }
+    // 周期が2回分たまるまでは、設定した周期で計算する
+    const MIN_CYCLES_FOR_AVERAGE = 2;
+    const usingConfigCycle = diffs.length < MIN_CYCLES_FOR_AVERAGE;
+    const avgDiff = diffs.length > 0 ? diffs.reduce((sum, v) => sum + v, 0) / diffs.length : null;
+    const effectiveCycleDays = usingConfigCycle ? configCycleDays : Math.round(avgDiff);
+    const cycleStats = {
+      count: diffs.length,
+      average: avgDiff === null ? null : Math.round(avgDiff * 10) / 10,
+      min: diffs.length > 0 ? Math.min(...diffs) : null,
+      max: diffs.length > 0 ? Math.max(...diffs) : null,
+      stdDev: diffs.length >= 2
+        ? Math.round(Math.sqrt(diffs.reduce((sum, v) => sum + (v - avgDiff) ** 2, 0) / diffs.length) * 10) / 10
+        : null,
+      usingConfigCycle,
+      minCyclesForAverage: MIN_CYCLES_FOR_AVERAGE,
+      lastStart: sorted.length > 0 ? sorted[sorted.length - 1].startDate : null,
+    };
 
     const periodDays = Number(cycleConfig.avgPeriodDays) || 5;
     const actualRanges = sorted.map(l => {
@@ -830,7 +843,14 @@ function App() {
       }
     }
 
-    return { effectiveCycleDays, actualRanges, predictedRanges };
+    let nextStart = null;
+    if (sorted.length > 0) {
+      const d = parseDateLocal(sorted[sorted.length - 1].startDate);
+      d.setDate(d.getDate() + effectiveCycleDays);
+      nextStart = getLocalDateStr(d);
+    }
+
+    return { effectiveCycleDays, actualRanges, predictedRanges, cycleStats, nextStart };
   }, [cycleLogs, cycleConfig]);
 
   const getDateCycleStatus = (dateStr) => {
@@ -2064,6 +2084,8 @@ const handleTouchStart = (e) => {
 
         {viewMode === 'day' && (
           <DayView
+            cycleAnalysis={cycleAnalysis}
+            todayStr={todayStr}
             getWithdrawDateOf={getWithdrawDateOf}
             changeSelectedDay={changeSelectedDay}
             cycleConfig={cycleConfig}
@@ -2149,6 +2171,7 @@ const handleTouchStart = (e) => {
 
         {viewMode === 'settings' && (
           <SettingsView
+            todayStr={todayStr}
             cards={cards}
             setCards={setCards}
             events={events}

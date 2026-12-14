@@ -1,6 +1,8 @@
 function DayView({
   changeSelectedDay,
+  cycleAnalysis,
   cycleConfig,
+  todayStr,
   cycleNoteInput,
   darkMode,
   dayEvents,
@@ -137,6 +139,8 @@ function DayView({
               </span>
             )}
           </div>
+
+          <CyclePrediction cycleAnalysis={cycleAnalysis} todayStr={todayStr} compact />
 
           {selectedDayCycleLog ? (
             <div className="space-y-2">

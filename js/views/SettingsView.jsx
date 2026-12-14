@@ -17,6 +17,7 @@ function SettingsView({
   cycleAnalysis,
   cycleConfig,
   cycleLogs,
+  todayStr,
   darkMode,
   deferredPrompt,
   deleteJob,
@@ -275,6 +276,7 @@ function SettingsView({
 
         {cycleConfig.enabled && (
           <div className="pt-2 border-t border-stone-100 space-y-2.5">
+            <CyclePrediction cycleAnalysis={cycleAnalysis} todayStr={todayStr} />
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[10px] text-slate-500 font-bold mb-1">基準周期日数（日）</label>
@@ -301,7 +303,7 @@ function SettingsView({
             </div>
             {cycleLogs.length > 0 && (
               <div className="bg-rose-50/70 p-2.5 rounded-xl border border-rose-200/70 space-y-1">
-                <div className="text-[10px] font-bold text-rose-900">記録履歴（自動平均周期: {cycleAnalysis.effectiveCycleDays}日）</div>
+                <div className="text-[10px] font-bold text-rose-900">記録履歴（予測に使う周期: {cycleAnalysis.effectiveCycleDays}日）</div>
                 {[...cycleLogs].sort((a, b) => b.startDate.localeCompare(a.startDate)).slice(0, 4).map(l => (
                   <div key={l.id} className="flex justify-between items-center text-[11px] text-slate-700">
                     <span>開始: {l.startDate} {l.endDate ? `〜 終了: ${l.endDate}` : '（未終了）'}</span>
