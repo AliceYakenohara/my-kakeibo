@@ -36,8 +36,6 @@ function WeekView({
         {weekDaysList.map((dStr, idx) => {
           const evs = getEventsForDate(dStr);
           const isToday = dStr === todayStr;
-          const dayExpense = evs.filter(e => e.isExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
-          const dayIncome = evs.filter(e => !e.isExpense).reduce((s, e) => s + (Number(e.amount) || 0), 0);
           const cycleStatus = getDateCycleStatus(dStr);
 
           return (
@@ -69,10 +67,6 @@ function WeekView({
                     </span>
                   )}
                 </div>
-                <div className="flex items-center space-x-2 text-[11px] font-bold">
-                  {dayIncome > 0 && <span className="text-emerald-700">+{dayIncome.toLocaleString()}円</span>}
-                  {dayExpense > 0 && <span className="text-rose-600">-{dayExpense.toLocaleString()}円</span>}
-                </div>
               </div>
 
               {evs.length === 0 ? (
@@ -90,11 +84,6 @@ function WeekView({
                           {ev.title}
                         </span>
                       </div>
-                      {ev.amount > 0 && (
-                        <span className={`text-[11px] font-bold shrink-0 ml-2 ${ev.isExpense ? 'text-rose-600' : 'text-emerald-700'}`}>
-                          {ev.isExpense ? '-' : '+'}{Number(ev.amount).toLocaleString()}円
-                        </span>
-                      )}
                     </div>
                   ))}
                 </div>

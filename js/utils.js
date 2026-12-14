@@ -102,7 +102,67 @@ function sanitizeEvent(ev, idx = 0) {
     sharedBadge: ev.sharedBadge || '',
     subscriptionId: ev.subscriptionId || '',
     balanceExcluded: Boolean(ev.balanceExcluded),
+    // 登録したタブ（'finance' = 収支 / 'schedule' = 予定）。以前のデータには無い
+    entryKind: ev.entryKind === 'finance' || ev.entryKind === 'schedule' ? ev.entryKind : '',
+    // 支払方法（'card' = クレカ。空なら現金・口座）
+    paymentMethod: ev.paymentMethod === 'card' ? 'card' : '',
+    cardId: ev.cardId || '',
+    // 引き落とし済みになった日（設定を変えても動かさないために記録する）
+    cardBilledDate: typeof ev.cardBilledDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ev.cardBilledDate) ? ev.cardBilledDate : '',
   };
+}
+
+// 収入・支出の項目か（月表示・週表示では出さない）。予定・シフト・給料日は対象外
+function isMoneyEntry(ev) {
+  if (!ev || ev.isShift || ev.isAutoPayday) return false;
+  if (ev.isCardWithdrawal) return true;
+  if (!(Number(ev.amount) > 0)) return false;
+  if (ev.entryKind === 'finance') return true;
+  if (ev.entryKind === 'schedule') return false;
+  // 以前のデータ：編集画面で「収支」タブとして開くものと同じ条件
+  const isMultiDay = Boolean(ev.endDate) && ev.endDate > ev.date;
+  return Boolean(ev.isAllDay) && !ev.isPinned && !isMultiDay;
+}
+
+// クレカ支出か
+function isCardExpense(ev) {
+  return Boolean(ev) && ev.isExpense && ev.paymentMethod === 'card' && !ev.isShift && Number(ev.amount) > 0;
+}
+
+// ===== クレジットカード =====
+// 締め日・引き落とし日の 31 は「末日」を表す
+const CARD_DEFAULTS = { closingDay: 31, withdrawMonthOffset: 1, withdrawDay: 27 };
+
+function clampDayOfMonth(y, m, day) {
+  const maxDay = new Date(y, m, 0).getDate();
+  const d = Number(day) || 1;
+  return d >= 31 ? maxDay : Math.min(d, maxDay);
+}
+
+function ymdStr(y, m, d) {
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+function shiftYearMonth(y, m, delta) {
+  const idx = y * 12 + (m - 1) + delta;
+  return { y: Math.floor(idx / 12), m: (idx % 12) + 1 };
+}
+
+// 利用日から、その利用が入る締め日と引き落とし日を求める
+function getCardBilling(dateStr, card) {
+  const c = { ...CARD_DEFAULTS, ...(card || {}) };
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  if (!y || !m || !d) return null;
+  let cm = { y, m };
+  if (d > clampDayOfMonth(y, m, c.closingDay)) cm = shiftYearMonth(y, m, 1);
+  const closingDate = ymdStr(cm.y, cm.m, clampDayOfMonth(cm.y, cm.m, c.closingDay));
+  const wm = shiftYearMonth(cm.y, cm.m, Number(c.withdrawMonthOffset) === 0 ? 0 : 1);
+  const withdrawDate = ymdStr(wm.y, wm.m, clampDayOfMonth(wm.y, wm.m, c.withdrawDay));
+  return { closingDate, withdrawDate };
+}
+
+function formatCardDay(day) {
+  return Number(day) >= 31 ? '末日' : `${Number(day) || 1}日`;
 }
 
 // 残高ルールの対象：金額があり、シフト・自動給料日以外の予定

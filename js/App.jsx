@@ -855,6 +855,9 @@ function App() {
       });
   };
 
+  // 月表示・週表示用：収入・支出の項目を除く（予定・シフト・給料日は残す）
+  const getCalendarEventsForDate = (dateStr) => getEventsForDate(dateStr).filter(ev => !isMoneyEntry(ev));
+
   // 収支の「前回」候補：最近登録した支出・収入（同じ名前は1つにまとめる）
   const recentFinanceEntries = useMemo(() => {
     const seen = new Set();
@@ -1089,7 +1092,9 @@ const handleTouchStart = (e) => {
     setRepeatOption('none');
     // 複数日の予定は「予定」タブで開く（「収支」タブで保存すると終了日が開始日に縮むため）
     const isMultiDay = Boolean(ev.endDate) && ev.endDate > ev.date;
-    const tab = ev.isShift ? 'shift' : (Number(ev.amount) > 0 && ev.isAllDay && !ev.isPinned && !isMultiDay) ? 'finance' : 'schedule';
+    const tab = ev.isShift ? 'shift'
+      : ev.entryKind === 'schedule' || isMultiDay ? 'schedule'
+      : isMoneyEntry(ev) ? 'finance' : 'schedule';
     setModalTab(tab);
     setShowScheduleAmount(tab === 'schedule' && Number(ev.amount) > 0);
     setShowSubItemsPanel(Array.isArray(ev.subItems) && ev.subItems.length > 0);
@@ -1336,6 +1341,7 @@ const handleTouchStart = (e) => {
         isShift: false,
         isAllDay: true,
         endDate: finalEvent.date,
+        entryKind: 'finance',
       };
     } else {
       finalEvent = {
@@ -1343,6 +1349,7 @@ const handleTouchStart = (e) => {
         title: finalEvent.title.trim() || '予定',
         amount: showScheduleAmount ? Number(finalEvent.amount) || 0 : 0,
         isShift: false,
+        entryKind: 'schedule',
         endDate: !finalEvent.endDate || finalEvent.endDate < finalEvent.date ? finalEvent.date : finalEvent.endDate,
       };
     }
@@ -1815,6 +1822,7 @@ const handleTouchStart = (e) => {
         amount: amtVal,
         isExpense: isSchedule ? true : isExp,
         isShift,
+        entryKind: isSchedule ? 'schedule' : isShift ? '' : 'finance',
         completed: doneCol === '済' ? true : doneCol === '未' ? false : !isSchedule,
         memo: cols[9] !== undefined ? cols[9] : 'CSVインポート',
         subItems: [],
@@ -1956,7 +1964,7 @@ const handleTouchStart = (e) => {
             calendarDays={calendarDays}
             darkMode={darkMode}
             getDateCycleStatus={getDateCycleStatus}
-            getEventsForDate={getEventsForDate}
+            getEventsForDate={getCalendarEventsForDate}
             selectedDate={selectedDate}
             setSelectedDate={setSelectedDate}
             setViewMode={setViewMode}
@@ -1970,7 +1978,7 @@ const handleTouchStart = (e) => {
           <WeekView
             changeSelectedDay={changeSelectedDay}
             getDateCycleStatus={getDateCycleStatus}
-            getEventsForDate={getEventsForDate}
+            getEventsForDate={getCalendarEventsForDate}
             setSelectedDate={setSelectedDate}
             setViewMode={setViewMode}
             slideAnimClass={slideAnimClass}
