@@ -102,6 +102,11 @@ function App() {
     Array.isArray(initialData.pinnedShiftKeys) ? initialData.pinnedShiftKeys : []
   );
   const [darkMode, setDarkMode] = useState(() => Boolean(initialData.darkMode));
+  const [cards, setCards] = useState(() =>
+    Array.isArray(initialData.cards) && initialData.cards.length > 0
+      ? initialData.cards
+      : [{ id: 'card_default', name: 'クレジットカード', ...CARD_DEFAULTS }]
+  );
   const [profile, setProfile] = useState(() =>
     initialData.profile && typeof initialData.profile === 'object' ? initialData.profile : {}
   );
@@ -230,6 +235,7 @@ function App() {
           autoApplySubscriptions,
           subscriptionAutoLog,
           profile,
+          cards,
         })
       );
     } catch (e) {
@@ -238,7 +244,7 @@ function App() {
   }, [
     events, jobs, monthlyBudget, categoryBudgets, baseBalance, templates,
     subscriptions, paydayActuals, cycleConfig, cycleLogs,
-    hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog, profile, loadError
+    hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog, profile, cards, loadError
   ]);
 
   useEffect(() => {
@@ -452,10 +458,66 @@ function App() {
     });
   }, [events, jobs, paydayActuals, todayStr, isViewingShared]);
 
+  // ===== クレカ：利用分を引き落とし日ごとにまとめる =====
+  const getCardOf = (ev) => cards.find(c => c.id === ev.cardId) || cards[0] || null;
+  const getWithdrawDateOf = (ev) => {
+    if (ev.cardBilledDate) return ev.cardBilledDate;
+    const billing = getCardBilling(ev.date, getCardOf(ev));
+    return billing ? billing.withdrawDate : ev.date;
+  };
+
+  const cardWithdrawalEvents = useMemo(() => {
+    if (isViewingShared) return [];
+    const groups = {};
+    events.forEach(ev => {
+      if (!isCardExpense(ev)) return;
+      const card = getCardOf(ev);
+      const cardKey = card ? card.id : 'none';
+      const date = getWithdrawDateOf(ev);
+      const key = `${cardKey}_${date}`;
+      if (!groups[key]) {
+        groups[key] = { key, date, cardName: card ? card.name : 'クレカ', total: 0, items: [] };
+      }
+      groups[key].total += Number(ev.amount) || 0;
+      groups[key].items.push({ id: ev.id, title: ev.title, date: ev.date, amount: Number(ev.amount) || 0 });
+    });
+    return Object.values(groups).map(g => ({
+      id: `card_wd_${g.key}`,
+      title: `クレカ引き落とし（${g.cardName}）`,
+      date: g.date,
+      endDate: g.date,
+      isAllDay: true,
+      startTime: '',
+      endTime: '',
+      color: '#475569',
+      amount: g.total,
+      isExpense: true,
+      isShift: false,
+      isCardWithdrawal: true,
+      cardItems: g.items.sort((a, b) => a.date.localeCompare(b.date)),
+      completed: g.date <= todayStr,
+      memo: '',
+      subItems: [],
+      reminder: 'none',
+      isPinned: false,
+      groupId: null,
+    }));
+  }, [events, cards, todayStr, isViewingShared]);
+
+  // 引き落とし日を過ぎた利用分は、その日を記録して固定する（後で設定を変えても動かさない）
+  useEffect(() => {
+    if (loadError || isViewingShared) return;
+    const toStamp = events.filter(ev => isCardExpense(ev) && !ev.cardBilledDate && getWithdrawDateOf(ev) <= todayStr);
+    if (toStamp.length === 0) return;
+    const stampMap = {};
+    toStamp.forEach(ev => { stampMap[ev.id] = getWithdrawDateOf(ev); });
+    setEvents(prev => prev.map(ev => (stampMap[ev.id] && !ev.cardBilledDate ? { ...ev, cardBilledDate: stampMap[ev.id] } : ev)));
+  }, [events, cards, todayStr, loadError, isViewingShared]);
+
   const activeBaseEvents = isViewingShared ? (sharedEvents || []) : events;
   const allDisplayEvents = useMemo(
-    () => [...activeBaseEvents, ...autoPaydayEvents],
-    [activeBaseEvents, autoPaydayEvents]
+    () => [...activeBaseEvents, ...autoPaydayEvents, ...cardWithdrawalEvents],
+    [activeBaseEvents, autoPaydayEvents, cardWithdrawalEvents]
   );
 
   const pinnedEventsList = useMemo(
@@ -472,7 +534,8 @@ function App() {
     let prevEarned = 0;
 
     allDisplayEvents.forEach(ev => {
-      if (!ev || typeof ev.date !== 'string') return;
+      // クレカ引き落としの行は利用分と二重になるので数えない（利用日で数える）
+      if (!ev || typeof ev.date !== 'string' || ev.isCardWithdrawal) return;
       const amt = Number(ev.amount) || 0;
       if (ev.date.startsWith(monthPrefix)) {
         if (ev.isExpense) {
@@ -511,6 +574,8 @@ function App() {
 
     allDisplayEvents.forEach(ev => {
       if (!ev || ev.isShift) return;
+      // クレカ利用分は利用日には残高から引かず、引き落としの行で引く
+      if (isCardExpense(ev)) return;
       const amt = Number(ev.amount) || 0;
       if (amt <= 0) return;
       const signed = ev.isExpense ? -amt : amt;
@@ -568,7 +633,7 @@ function App() {
     }));
 
     allDisplayEvents.forEach(ev => {
-      if (!ev || typeof ev.date !== 'string' || !ev.date.startsWith(yearStr)) return;
+      if (!ev || typeof ev.date !== 'string' || !ev.date.startsWith(yearStr) || ev.isCardWithdrawal) return;
       const amt = Number(ev.amount) || 0;
       const mIdx = Number(ev.date.split('-')[1]) - 1;
       if (mIdx < 0 || mIdx > 11) return;
@@ -610,7 +675,7 @@ function App() {
     let total = 0;
     allDisplayEvents.forEach(ev => {
       if (!ev || typeof ev.date !== 'string') return;
-      if (!ev.date.startsWith(monthPrefix) || !ev.isExpense) return;
+      if (!ev.date.startsWith(monthPrefix) || !ev.isExpense || ev.isCardWithdrawal) return;
       const amt = Number(ev.amount) || 0;
       if (amt <= 0) return;
       const catName = getCategoryNameByColor(ev.color);
@@ -894,7 +959,7 @@ function App() {
     if (!q) return [];
     return allDisplayEvents
       .filter(ev => {
-        if (!ev) return false;
+        if (!ev || ev.isCardWithdrawal) return false;
         const inTitle = (ev.title || '').toLowerCase().includes(q);
         const inMemo = (ev.memo || '').toLowerCase().includes(q);
         const inBadge = (ev.sharedBadge || '').toLowerCase().includes(q);
@@ -1343,6 +1408,14 @@ const handleTouchStart = (e) => {
         endDate: finalEvent.date,
         entryKind: 'finance',
       };
+      if (!finalEvent.isExpense || finalEvent.paymentMethod !== 'card') {
+        finalEvent = { ...finalEvent, paymentMethod: '', cardId: '', cardBilledDate: '' };
+      } else {
+        const original = editingId ? events.find(ev => ev.id === editingId) : null;
+        if (!original || original.date !== finalEvent.date || original.cardId !== finalEvent.cardId || original.paymentMethod !== 'card') {
+          finalEvent = { ...finalEvent, cardBilledDate: '' };
+        }
+      }
     } else {
       finalEvent = {
         ...finalEvent,
@@ -1845,7 +1918,7 @@ const handleTouchStart = (e) => {
     const payload = JSON.stringify({
       events, jobs, monthlyBudget, categoryBudgets, baseBalance, templates,
       subscriptions, paydayActuals, cycleConfig, cycleLogs,
-      hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog, profile
+      hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog, profile, cards
     });
     try {
       await navigator.clipboard.writeText(payload);
@@ -1877,6 +1950,7 @@ const handleTouchStart = (e) => {
       if (typeof parsed.autoApplySubscriptions === 'boolean') setAutoApplySubscriptions(parsed.autoApplySubscriptions);
       if (Array.isArray(parsed.subscriptionAutoLog)) setSubscriptionAutoLog(parsed.subscriptionAutoLog);
       if (parsed.profile && typeof parsed.profile === 'object') setProfile(parsed.profile);
+      if (Array.isArray(parsed.cards) && parsed.cards.length > 0) setCards(parsed.cards);
       setBackupText('');
       setLoadError(null);
       showToast('バックアップデータを復元しました');
@@ -1990,6 +2064,7 @@ const handleTouchStart = (e) => {
 
         {viewMode === 'day' && (
           <DayView
+            getWithdrawDateOf={getWithdrawDateOf}
             changeSelectedDay={changeSelectedDay}
             cycleConfig={cycleConfig}
             cycleNoteInput={cycleNoteInput}
@@ -2020,6 +2095,7 @@ const handleTouchStart = (e) => {
 
         {viewMode === 'finance' && (
           <FinanceView
+            getWithdrawDateOf={getWithdrawDateOf}
             wageAnalysis={wageAnalysis}
             birthDate={profile.birthDate || ''}
             setBirthDate={setBirthDate}
@@ -2073,6 +2149,10 @@ const handleTouchStart = (e) => {
 
         {viewMode === 'settings' && (
           <SettingsView
+            cards={cards}
+            setCards={setCards}
+            events={events}
+            setEvents={setEvents}
             autoApplySubscriptions={autoApplySubscriptions}
             setAutoApplySubscriptions={setAutoApplySubscriptions}
             addJob={addJob}
@@ -2223,6 +2303,7 @@ const handleTouchStart = (e) => {
 
       {isModalOpen && (
         <EventModal
+          cards={cards}
           recentFinanceEntries={recentFinanceEntries}
           applyShiftHistoryToForm={applyShiftHistoryToForm}
           applyTemplateToForm={applyTemplateToForm}

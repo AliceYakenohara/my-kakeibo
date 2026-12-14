@@ -10,6 +10,7 @@ function FinanceView({
   categoryExpenseBreakdown,
   darkMode,
   filteredFinanceList,
+  getWithdrawDateOf,
   financeFilter,
   getCategoryNameByColor,
   isNearBudget,
@@ -386,7 +387,7 @@ function FinanceView({
             filteredFinanceList.map(ev => (
               <div key={ev.id} className="py-2.5 flex justify-between items-center">
                 <div className="flex items-center space-x-2.5">
-                  {!isViewingShared && !ev.isAutoPayday && (
+                  {!isViewingShared && !ev.isAutoPayday && !ev.isCardWithdrawal && (
                     <button onClick={() => toggleComplete(ev.id)} className="text-base text-slate-400 hover:text-slate-700">
                       {isEffectivelyDone(ev) ? '☑' : '☐'}
                     </button>
@@ -394,15 +395,28 @@ function FinanceView({
                   <div>
                     <div className="text-xs font-bold text-slate-800">{ev.title}</div>
                     <div className="text-[10px] text-slate-400">
-                      {ev.date.slice(5)} ・ {ev.isAutoPayday ? '給料振込' : ev.isShift ? '稼働分(翌月払)' : getCategoryNameByColor(ev.color)} {isEffectivelyDone(ev) ? '・確定済' : '・予定'}
+                      {ev.date.slice(5)} ・ {ev.isAutoPayday ? '給料振込' : ev.isCardWithdrawal ? `口座から引き落とし・支出の集計外` : ev.isShift ? '稼働分(翌月払)' : getCategoryNameByColor(ev.color)}
+                      {isCardExpense(ev) && !isViewingShared ? ` ・💳${getWithdrawDateOf(ev).slice(5).replace('-', '/')}引き落とし` : ''}
+                      {isEffectivelyDone(ev) ? '・確定済' : '・予定'}
                     </div>
+                    {ev.isCardWithdrawal && (
+                      <details className="text-[10px] text-slate-500 mt-0.5">
+                        <summary className="cursor-pointer font-bold">内訳（{ev.cardItems.length}件）</summary>
+                        {ev.cardItems.map(item => (
+                          <div key={item.id} className="flex justify-between gap-3">
+                            <span className="truncate">{item.date.slice(5).replace('-', '/')} {item.title}</span>
+                            <span className="shrink-0">{item.amount.toLocaleString()}円</span>
+                          </div>
+                        ))}
+                      </details>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center space-x-3">
                   <div className={`text-sm font-bold ${ev.isExpense ? 'text-rose-600' : 'text-emerald-700'}`}>
                     {ev.isExpense ? '-' : '+'}{Number(ev.amount).toLocaleString()}円
                   </div>
-                  {!isViewingShared && !ev.isAutoPayday && (
+                  {!isViewingShared && !ev.isAutoPayday && !ev.isCardWithdrawal && (
                     <button onClick={() => openEditModal(ev)} className="text-[11px] text-slate-600 hover:text-slate-900 font-bold">編集</button>
                   )}
                 </div>

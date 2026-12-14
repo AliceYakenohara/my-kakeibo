@@ -5,6 +5,7 @@ function DayView({
   darkMode,
   dayEvents,
   downloadICS,
+  getWithdrawDateOf,
   getDateCycleStatus,
   handleQuickShiftRegister,
   handleSaveCycleNote,
@@ -191,13 +192,15 @@ function DayView({
             const isMultiDay = ev.endDate && ev.endDate > ev.date;
             const isShared = ev.isSharedImport;
             const isPayday = ev.isAutoPayday;
+            const isWithdrawal = ev.isCardWithdrawal;
+            const isFixed = isPayday || isWithdrawal;
             const hasReminder = ev.reminder && ev.reminder !== 'none';
             const diffPay = isPayday && ev.actualAmount !== null ? ev.actualAmount - ev.calculatedAmount : 0;
 
             return (
               <div
                 key={ev.id}
-                className={`p-3.5 rounded-2xl shadow-sm transition ${isEffectivelyDone(ev) && !isPayday ? 'opacity-55' : ''}`}
+                className={`p-3.5 rounded-2xl shadow-sm transition ${isEffectivelyDone(ev) && !isFixed ? 'opacity-55' : ''}`}
                 style={
                   isPayday
                     ? {
@@ -220,7 +223,7 @@ function DayView({
               >
                 <div className="flex items-start justify-between">
                   <div className="flex items-start space-x-3 flex-1">
-                    {!isViewingShared && !isPayday && (
+                    {!isViewingShared && !isFixed && (
                       <button onClick={() => toggleComplete(ev.id)} className="text-slate-400 hover:text-slate-700 text-lg mt-0.5">
                         {isEffectivelyDone(ev) ? '☑' : '☐'}
                       </button>
@@ -242,6 +245,16 @@ function DayView({
                             自動給料日
                           </span>
                         )}
+                        {isWithdrawal && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-600 text-white tracking-wide">
+                            💳 引き落とし
+                          </span>
+                        )}
+                        {isCardExpense(ev) && !isViewingShared && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                            💳 クレカ・{getWithdrawDateOf(ev).slice(5).replace('-', '/')}引き落とし
+                          </span>
+                        )}
                         {isShared && (
                           <span
                             className="text-[10px] font-bold px-2 py-0.5 rounded-md text-white tracking-wide"
@@ -250,7 +263,7 @@ function DayView({
                             {ev.sharedBadge || '共有'}
                           </span>
                         )}
-                        <span className={`font-bold text-sm ${isEffectivelyDone(ev) && !isPayday ? 'line-through text-slate-400' : 'text-slate-800'}`}>
+                        <span className={`font-bold text-sm ${isEffectivelyDone(ev) && !isFixed ? 'line-through text-slate-400' : 'text-slate-800'}`}>
                           {ev.title}
                         </span>
                         {hasReminder && (
@@ -311,6 +324,25 @@ function DayView({
                         </div>
                       )}
 
+                      {isWithdrawal && (
+                        <details className="mt-2 bg-white/80 rounded-xl border border-stone-200/70 text-[11px]">
+                          <summary className="cursor-pointer px-2.5 py-1.5 font-bold text-slate-600">
+                            内訳を見る（{ev.cardItems.length}件）
+                          </summary>
+                          <div className="px-2.5 pb-2 space-y-1">
+                            {ev.cardItems.map(item => (
+                              <div key={item.id} className="flex justify-between text-slate-600">
+                                <span className="truncate">{item.date.slice(5).replace('-', '/')} {item.title}</span>
+                                <span className="shrink-0 ml-2">{item.amount.toLocaleString()}円</span>
+                              </div>
+                            ))}
+                            <div className="text-[10px] text-slate-400 pt-1 border-t border-stone-100">
+                              支出は利用日に数えているので、この行は支出の集計に入りません
+                            </div>
+                          </div>
+                        </details>
+                      )}
+
                       {ev.memo && (
                         <div className="text-xs text-slate-600 bg-white/80 p-2.5 rounded-lg mt-2 border border-stone-200/70 leading-relaxed">
                           {ev.memo}
@@ -336,7 +368,7 @@ function DayView({
                       </span>
                     )}
                     <div className="flex space-x-2 text-[11px]">
-                      {!isViewingShared && !isPayday && (
+                      {!isViewingShared && !isFixed && (
                         <button
                           onClick={() => togglePinEvent(ev.id)}
                           className={`${ev.isPinned ? 'text-amber-600 font-bold' : 'text-slate-400 hover:text-amber-600'}`}
@@ -345,7 +377,7 @@ function DayView({
                         </button>
                       )}
                       <button onClick={() => downloadICS(ev)} className="text-slate-400 hover:text-slate-700">通知</button>
-                      {!isViewingShared && !isPayday && (
+                      {!isViewingShared && !isFixed && (
                         <>
                           <button onClick={() => openEditModal(ev)} className="text-slate-700 hover:underline font-bold">編集</button>
                           <button onClick={() => requestDeleteEvent(ev)} className="text-slate-400 hover:text-rose-600">削除</button>

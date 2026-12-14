@@ -9,6 +9,10 @@ function SettingsView({
   baseAppUrl,
   baseBalance,
   categoryBudgets,
+  cards,
+  setCards,
+  events,
+  setEvents,
   csvImportText,
   cycleAnalysis,
   cycleConfig,
@@ -129,6 +133,8 @@ function SettingsView({
           </div>
         </div>
       </div>
+
+      <CardSettings cards={cards} setCards={setCards} events={events} setEvents={setEvents} showToast={showToast} />
 
       <div className="bg-white p-4 rounded-2xl shadow-sm border border-stone-200/80 space-y-3 text-xs">
         <div className="flex justify-between items-center">

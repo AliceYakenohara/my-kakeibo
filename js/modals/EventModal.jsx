@@ -1,4 +1,5 @@
 function EventModal({
+  cards,
   recentFinanceEntries,
   applyShiftHistoryToForm,
   applyTemplateToForm,
@@ -310,6 +311,52 @@ function EventModal({
                   収入（入ったお金）
                 </button>
               </div>
+
+              {newEvent.isExpense && (
+                <div className="space-y-1.5">
+                  <label className="block text-slate-500 font-bold">支払方法</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setNewEvent({ ...newEvent, paymentMethod: '', cardId: '' })}
+                      className={`py-2 rounded-xl font-bold border transition ${
+                        newEvent.paymentMethod !== 'card' ? 'bg-slate-800 border-slate-800 text-white' : 'bg-stone-50 border-stone-200 text-slate-600'
+                      }`}
+                    >
+                      現金・口座
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNewEvent({ ...newEvent, paymentMethod: 'card', cardId: newEvent.cardId || (cards[0] ? cards[0].id : '') })}
+                      className={`py-2 rounded-xl font-bold border transition ${
+                        newEvent.paymentMethod === 'card' ? 'bg-slate-800 border-slate-800 text-white' : 'bg-stone-50 border-stone-200 text-slate-600'
+                      }`}
+                    >
+                      💳 クレカ
+                    </button>
+                  </div>
+                  {newEvent.paymentMethod === 'card' && (() => {
+                    const card = cards.find(c => c.id === newEvent.cardId) || cards[0];
+                    const billing = getCardBilling(newEvent.date, card);
+                    return (
+                      <div className="bg-stone-50 border border-stone-200/80 rounded-xl p-2 space-y-1.5">
+                        {cards.length > 1 && (
+                          <select
+                            value={card ? card.id : ''}
+                            onChange={e => setNewEvent({ ...newEvent, cardId: e.target.value })}
+                            className="w-full p-2 border border-stone-200 rounded-lg bg-white font-bold"
+                          >
+                            {cards.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                          </select>
+                        )}
+                        <div className="text-[10px] text-slate-500">
+                          {card ? `${card.name}：` : ''}今日の残高からは引かず、{billing ? <b className="text-slate-700">{billing.withdrawDate.replace(/-/g, '/')}</b> : '引き落とし日'} の引き落としにまとめます（予算は利用日で数えます）
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
 
               <div>
                 <label className="block text-slate-500 font-bold mb-1">金額 (円)</label>
