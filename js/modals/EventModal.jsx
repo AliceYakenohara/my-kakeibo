@@ -26,6 +26,7 @@ function EventModal({
   setShowSubItemsPanel,
   setSubItemInput,
   setViewMode,
+  goToSettings,
   shiftHistoryPatterns,
   shiftPreviewDetails,
   showScheduleAmount,
@@ -481,7 +482,7 @@ function EventModal({
                 <div className="text-[11px]">設定タブから時給・交通費・翌月振込日を登録するとシフト計算が使えます。</div>
                 <button
                   type="button"
-                  onClick={() => { setIsModalOpen(false); setViewMode('settings'); }}
+                  onClick={() => { setIsModalOpen(false); goToSettings('set_job'); }}
                   className="bg-amber-700 text-white px-4 py-2 rounded-xl font-bold"
                 >
                   設定画面へ移動する

@@ -1088,6 +1088,12 @@ const handleTouchStart = (e) => {
     }
   };
 
+  // 設定タブへ移り、指定のまとまりを開く
+  const goToSettings = (foldKey) => {
+    setViewMode('settings');
+    if (foldKey) openFold(foldKey);
+  };
+
   const jumpToBudgetSettings = () => {
     setViewMode('settings');
     openFold('set_money');
@@ -1435,6 +1441,9 @@ const handleTouchStart = (e) => {
         isShift: true,
         isAllDay: false,
         shiftMeta: calc,
+        paymentMethod: '',
+        cardId: '',
+        cardBilledDate: '',
       };
     } else if (modalTab === 'finance') {
       const amt = Number(finalEvent.amount) || 0;
@@ -1462,6 +1471,10 @@ const handleTouchStart = (e) => {
         amount: showScheduleAmount ? Number(finalEvent.amount) || 0 : 0,
         isShift: false,
         entryKind: 'schedule',
+        // 支払方法は「収支」タブだけで選べるので、予定として保存するときは外す
+        paymentMethod: '',
+        cardId: '',
+        cardBilledDate: '',
         endDate: !finalEvent.endDate || finalEvent.endDate < finalEvent.date ? finalEvent.date : finalEvent.endDate,
       };
     }
@@ -1486,6 +1499,13 @@ const handleTouchStart = (e) => {
               memo: finalEvent.memo,
               reminder: finalEvent.reminder,
               isPinned: finalEvent.isPinned,
+              entryKind: finalEvent.entryKind || ev.entryKind || '',
+              paymentMethod: finalEvent.paymentMethod || '',
+              cardId: finalEvent.cardId || '',
+              // 支払方法やカードが変わったものだけ、引き落とし日を計算し直す
+              cardBilledDate: (finalEvent.paymentMethod || '') === (ev.paymentMethod || '') && (finalEvent.cardId || '') === (ev.cardId || '')
+                ? (ev.cardBilledDate || '')
+                : '',
             };
           })
         );
@@ -1873,7 +1893,7 @@ const handleTouchStart = (e) => {
     const rows = events.map(ev => [
       ev.date,
       ev.endDate || ev.date,
-      ev.isShift ? 'バイト' : ev.amount > 0 ? (ev.isExpense ? '支出' : '収入') : '予定',
+      ev.isShift ? 'バイト' : ev.amount > 0 && ev.entryKind !== 'schedule' ? (ev.isExpense ? '支出' : '収入') : '予定',
       `"${(ev.title || '').replace(/"/g, '""')}"`,
       ev.amount || 0,
       getCategoryNameByColor(ev.color),
@@ -2261,6 +2281,7 @@ const handleTouchStart = (e) => {
       </main>
 
       <QuickMenu
+          goToSettings={goToSettings}
         darkMode={darkMode}
         handleQuickShiftRegister={handleQuickShiftRegister}
         handleQuickTemplateRegister={handleQuickTemplateRegister}
@@ -2349,6 +2370,7 @@ const handleTouchStart = (e) => {
 
       {isModalOpen && (
         <EventModal
+          goToSettings={goToSettings}
           cards={cards}
           recentFinanceEntries={recentFinanceEntries}
           applyShiftHistoryToForm={applyShiftHistoryToForm}

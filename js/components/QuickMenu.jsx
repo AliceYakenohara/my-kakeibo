@@ -9,6 +9,7 @@ function QuickMenu({
   selectedDate,
   setIsQuickMenuOpen,
   setViewMode,
+  goToSettings,
   shiftHistoryPatterns,
   templates,
   togglePinShiftHistory,
@@ -27,7 +28,7 @@ function QuickMenu({
                 ⚡ 1タップ即登録（{viewMode === 'day' || viewMode === 'week' ? selectedDate.slice(5) : '今日'}）
               </span>
               <button
-                onClick={() => { setIsQuickMenuOpen(false); setViewMode('settings'); }}
+                onClick={() => { setIsQuickMenuOpen(false); goToSettings('set_job'); }}
                 className="text-[10px] text-slate-500 hover:text-slate-800 underline"
               >
                 設定へ
