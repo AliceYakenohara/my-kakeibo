@@ -63,9 +63,29 @@ function SettingsView({
   templates,
   updateJobPayDay,
   usableRemainingThisMonth,
+  syncUser,
+  syncStatus,
+  syncError,
+  syncSpaces,
+  inviteUrl,
+  onSyncLogin,
+  onSyncLogout,
+  onCreateSpace,
+  onCreateInvite,
 }) {
   return (
     <div className="space-y-3.5">
+      <SyncSettings
+        syncUser={syncUser}
+        syncStatus={syncStatus}
+        syncError={syncError}
+        syncSpaces={syncSpaces}
+        inviteUrl={inviteUrl}
+        onLogin={onSyncLogin}
+        onLogout={onSyncLogout}
+        onCreateSpace={onCreateSpace}
+        onCreateInvite={onCreateInvite}
+      />
       <Fold
         id="settings-money"
         variant="group"

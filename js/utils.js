@@ -109,6 +109,13 @@ function sanitizeEvent(ev, idx = 0) {
     cardId: ev.cardId || '',
     // 引き落とし済みになった日（設定を変えても動かさないために記録する）
     cardBilledDate: typeof ev.cardBilledDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ev.cardBilledDate) ? ev.cardBilledDate : '',
+    // オンライン同期用（追加項目）。updatedAt は最終更新、deletedAt は削除の墓標
+    updatedAt: typeof ev.updatedAt === 'string' ? ev.updatedAt : '',
+    deletedAt: typeof ev.deletedAt === 'string' ? ev.deletedAt : null,
+    // 予定だけ共有の対象にするか。未設定（null）なら予定・シフトは共有、収支は非共有
+    shareSchedule: typeof ev.shareSchedule === 'boolean' ? ev.shareSchedule : null,
+    // 共有相手に見せるメモ（通常の memo は見せない）
+    sharedMemo: typeof ev.sharedMemo === 'string' ? ev.sharedMemo : '',
   };
 }
 

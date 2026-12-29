@@ -287,6 +287,27 @@ function EventModal({
                 <label className="block text-slate-500 mb-1">メモ</label>
                 <textarea placeholder="持ち物や場所のメモ" value={newEvent.memo} onChange={e => setNewEvent({ ...newEvent, memo: e.target.value })} className="w-full p-2 border border-stone-200 rounded-xl h-14 bg-stone-50" />
               </div>
+              <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200/80 space-y-2">
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span className="font-bold text-slate-600">共有カレンダーに予定だけ共有する</span>
+                  <input
+                    type="checkbox"
+                    className="accent-emerald-700 w-4 h-4 shrink-0 ml-2"
+                    checked={newEvent.shareSchedule !== false}
+                    onChange={e => setNewEvent({ ...newEvent, shareSchedule: e.target.checked })}
+                  />
+                </label>
+                <div className="text-[10px] text-slate-400">金額と通常メモは共有されません。下の共有用メモだけが相手に見えます。</div>
+                {newEvent.shareSchedule !== false && (
+                  <input
+                    type="text"
+                    placeholder="共有用メモ（任意）"
+                    value={newEvent.sharedMemo || ''}
+                    onChange={e => setNewEvent({ ...newEvent, sharedMemo: e.target.value })}
+                    className="w-full p-2 border border-stone-200 rounded-xl bg-white"
+                  />
+                )}
+              </div>
             </>
           )}
 
@@ -460,6 +481,28 @@ function EventModal({
                       </div>
                     )}
                   </div>
+                )}
+              </div>
+
+              <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200/80 space-y-2">
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span className="font-bold text-slate-600">予定として共有カレンダーに出す</span>
+                  <input
+                    type="checkbox"
+                    className="accent-emerald-700 w-4 h-4 shrink-0 ml-2"
+                    checked={newEvent.shareSchedule === true}
+                    onChange={e => setNewEvent({ ...newEvent, shareSchedule: e.target.checked })}
+                  />
+                </label>
+                <div className="text-[10px] text-slate-400">既定では共有しません。オンにしても金額とメモは共有されません。</div>
+                {newEvent.shareSchedule === true && (
+                  <input
+                    type="text"
+                    placeholder="共有用メモ（任意）"
+                    value={newEvent.sharedMemo || ''}
+                    onChange={e => setNewEvent({ ...newEvent, sharedMemo: e.target.value })}
+                    className="w-full p-2 border border-stone-200 rounded-xl bg-white"
+                  />
                 )}
               </div>
 
@@ -667,6 +710,27 @@ function EventModal({
                   <label className="block text-slate-500 mb-1">メモ（任意）</label>
                   <input type="text" placeholder="例：早番、ヘルプ出勤" value={newEvent.memo} onChange={e => setNewEvent({ ...newEvent, memo: e.target.value })} className="w-full p-2 border border-stone-200 rounded-xl bg-stone-50" />
                 </div>
+                <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200/80 space-y-2">
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span className="font-bold text-slate-600">共有カレンダーに予定だけ共有する</span>
+                  <input
+                    type="checkbox"
+                    className="accent-emerald-700 w-4 h-4 shrink-0 ml-2"
+                    checked={newEvent.shareSchedule !== false}
+                    onChange={e => setNewEvent({ ...newEvent, shareSchedule: e.target.checked })}
+                  />
+                </label>
+                  <div className="text-[10px] text-slate-400">金額と通常メモは共有されません。下の共有用メモだけが相手に見えます。</div>
+                {newEvent.shareSchedule !== false && (
+                  <input
+                    type="text"
+                    placeholder="共有用メモ（任意）"
+                    value={newEvent.sharedMemo || ''}
+                    onChange={e => setNewEvent({ ...newEvent, sharedMemo: e.target.value })}
+                    className="w-full p-2 border border-stone-200 rounded-xl bg-white"
+                  />
+                )}
+              </div>
               </>
             )
           )}

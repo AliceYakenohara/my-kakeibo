@@ -114,6 +114,13 @@ function App() {
   const [subscriptionAutoLog, setSubscriptionAutoLog] = useState(() =>
     Array.isArray(initialData.subscriptionAutoLog) ? initialData.subscriptionAutoLog : []
   );
+  // オンライン同期用（追加項目）：削除の墓標と、設定類の最終更新時刻
+  const [deletedEvents, setDeletedEvents] = useState(() =>
+    Array.isArray(initialData.deletedEvents) ? initialData.deletedEvents : []
+  );
+  const [settingsUpdatedAt, setSettingsUpdatedAt] = useState(() =>
+    typeof initialData.settingsUpdatedAt === 'string' ? initialData.settingsUpdatedAt : ''
+  );
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalTab, setModalTab] = useState('schedule');
@@ -142,6 +149,8 @@ function App() {
     reminder: 'none',
     isPinned: false,
     groupId: null,
+    shareSchedule: null,
+    sharedMemo: '',
   });
   const [subItemInput, setSubItemInput] = useState({ name: '', price: '' });
 
@@ -254,6 +263,8 @@ function App() {
           subscriptionAutoLog,
           profile,
           cards,
+          deletedEvents,
+          settingsUpdatedAt,
         })
       );
     } catch (e) {
@@ -262,8 +273,560 @@ function App() {
   }, [
     events, jobs, monthlyBudget, categoryBudgets, baseBalance, templates,
     subscriptions, paydayActuals, cycleConfig, cycleLogs,
-    hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog, profile, cards, loadError
+    hiddenShiftKeys, pinnedShiftKeys, darkMode, autoApplySubscriptions, subscriptionAutoLog, profile, cards, loadError,
+    deletedEvents, settingsUpdatedAt
   ]);
+
+
+  // ===== オンライン保存・リアルタイム共有（Firebase） =====
+  // 本体データは本人専用（users/{uid}/...）、共有は予定の写しだけ。
+  // 生理周期・プロフィール・ダークモードはクラウドに上げない。
+  const [syncUser, setSyncUser] = useState(null);
+  const [syncStatus, setSyncStatus] = useState('signed-out');
+  const [syncError, setSyncError] = useState('');
+  const [syncSpaces, setSyncSpaces] = useState([]);
+  const [sharedScheduleEvents, setSharedScheduleEvents] = useState([]);
+  const [inviteUrl, setInviteUrl] = useState('');
+  const [syncReady, setSyncReady] = useState(false);
+  const [pendingJoinId, setPendingJoinId] = useState('');
+  const firebaseRef = useRef(null);
+  const syncUserRef = useRef(null);
+  const eventsRef = useRef(events);
+  const deletedEventsRef = useRef(deletedEvents);
+  const spacesRef = useRef([]);
+  const settingsUpdatedAtRef = useRef(settingsUpdatedAt);
+  const lastPushedEventsRef = useRef(new Map());
+  const lastPushedSettingsRef = useRef('');
+  const lastProjectionsRef = useRef({});
+  const sharedBySpaceRef = useRef({});
+  const prevEventsRef = useRef(null);
+  const prevSettingsKeyRef = useRef(null);
+  const applyingRemoteSettingsRef = useRef(false);
+  const syncErrorToastRef = useRef('');
+  const joinHandledRef = useRef('');
+
+  const syncSettingsData = {
+    jobs, monthlyBudget, categoryBudgets, baseBalance, templates,
+    subscriptions, paydayActuals, hiddenShiftKeys, pinnedShiftKeys,
+    autoApplySubscriptions, subscriptionAutoLog, cards,
+  };
+  const settingsRef = useRef(syncSettingsData);
+
+  useEffect(() => { eventsRef.current = events; }, [events]);
+  useEffect(() => { deletedEventsRef.current = deletedEvents; }, [deletedEvents]);
+  useEffect(() => { settingsRef.current = syncSettingsData; });
+  useEffect(() => { settingsUpdatedAtRef.current = settingsUpdatedAt; }, [settingsUpdatedAt]);
+  useEffect(() => { syncUserRef.current = syncUser; }, [syncUser]);
+  useEffect(() => { spacesRef.current = syncSpaces; }, [syncSpaces]);
+
+  const reportSyncError = (e, context) => {
+    console.error(context, e);
+    const msg = `${context}: ${(e && (e.code || e.message)) || e}`;
+    setSyncStatus('error');
+    setSyncError(msg);
+    if (syncErrorToastRef.current !== msg) {
+      syncErrorToastRef.current = msg;
+      showToast('オンライン同期でエラーが発生しました（設定画面に詳細）');
+    }
+  };
+
+  // ローカルで変わったイベントに updatedAt を打つ。
+  // クラウドから来た新しい版（updatedAt が進んでいるもの）は打ち直さない。
+  useEffect(() => {
+    const prev = prevEventsRef.current;
+    prevEventsRef.current = events;
+    if (!prev) return;
+    const prevMap = new Map(prev.map(ev => [ev.id, ev]));
+    let changed = false;
+    const now = syncNowIso();
+    const next = events.map(ev => {
+      const p = prevMap.get(ev.id);
+      if (p && eventContentKey(p) === eventContentKey(ev)) return ev;
+      if (ev.updatedAt && syncTimeValue(ev.updatedAt) > syncTimeValue(p && p.updatedAt)) return ev;
+      changed = true;
+      return { ...ev, updatedAt: now };
+    });
+    if (changed) {
+      prevEventsRef.current = next;
+      setEvents(next);
+    }
+  }, [events]);
+
+  // 設定類がローカルで変わったら更新時刻を打つ（クラウド反映時は打たない）
+  useEffect(() => {
+    const key = JSON.stringify(syncSettingsData);
+    if (prevSettingsKeyRef.current === null) {
+      prevSettingsKeyRef.current = key;
+      return;
+    }
+    if (prevSettingsKeyRef.current === key) {
+      applyingRemoteSettingsRef.current = false;
+      return;
+    }
+    prevSettingsKeyRef.current = key;
+    if (applyingRemoteSettingsRef.current) {
+      applyingRemoteSettingsRef.current = false;
+      return;
+    }
+    setSettingsUpdatedAt(syncNowIso());
+  });
+
+  const applyRemoteSettings = (data) => {
+    if (!data || typeof data !== 'object') return;
+    applyingRemoteSettingsRef.current = true;
+    if (Array.isArray(data.jobs)) setJobs(data.jobs);
+    if (typeof data.monthlyBudget === 'number') setMonthlyBudget(data.monthlyBudget);
+    if (data.categoryBudgets && typeof data.categoryBudgets === 'object') setCategoryBudgets(data.categoryBudgets);
+    if (typeof data.baseBalance === 'number') setBaseBalance(data.baseBalance);
+    if (Array.isArray(data.templates)) setTemplates(data.templates);
+    if (Array.isArray(data.subscriptions)) setSubscriptions(data.subscriptions);
+    if (data.paydayActuals && typeof data.paydayActuals === 'object') setPaydayActuals(data.paydayActuals);
+    if (Array.isArray(data.hiddenShiftKeys)) setHiddenShiftKeys(data.hiddenShiftKeys);
+    if (Array.isArray(data.pinnedShiftKeys)) setPinnedShiftKeys(data.pinnedShiftKeys);
+    if (typeof data.autoApplySubscriptions === 'boolean') setAutoApplySubscriptions(data.autoApplySubscriptions);
+    if (Array.isArray(data.subscriptionAutoLog)) setSubscriptionAutoLog(data.subscriptionAutoLog);
+    if (Array.isArray(data.cards) && data.cards.length > 0) setCards(data.cards);
+  };
+
+  const isDefaultSettings = (d) => (
+    (!d.jobs || d.jobs.length === 0)
+    && d.monthlyBudget === 50000
+    && d.baseBalance === 0
+    && (!d.subscriptions || d.subscriptions.length === 0)
+    && (!d.paydayActuals || Object.keys(d.paydayActuals).length === 0)
+    && (!d.categoryBudgets || Object.keys(d.categoryBudgets).length === 0)
+  );
+
+  // クラウドのイベント一覧をローカルへ統合する（ID単位、updatedAt が新しい方）
+  const mergeCloudEvents = (cloudDocs, stampLocalOnly) => {
+    const localMap = new Map(eventsRef.current.map(ev => [ev.id, ev]));
+    const tombMap = new Map(deletedEventsRef.current.map(t => [t.id, t]));
+    const pushed = new Map(lastPushedEventsRef.current);
+    let eventsChanged = false;
+    let tombsChanged = false;
+
+    cloudDocs.forEach(doc => {
+      if (!doc || !doc.id) return;
+      if (doc.deleted) {
+        pushed.set(doc.id, JSON.stringify({
+          id: doc.id, deleted: true,
+          deletedAt: doc.deletedAt || doc.updatedAt || '',
+          updatedAt: doc.updatedAt || doc.deletedAt || '',
+        }));
+        const local = localMap.get(doc.id);
+        if (local && syncTimeValue(local.updatedAt) <= syncTimeValue(doc.deletedAt || doc.updatedAt)) {
+          localMap.delete(doc.id);
+          eventsChanged = true;
+        }
+        const tomb = tombMap.get(doc.id);
+        if (!tomb || syncTimeValue(doc.deletedAt) > syncTimeValue(tomb.deletedAt)) {
+          tombMap.set(doc.id, { id: doc.id, deletedAt: doc.deletedAt || doc.updatedAt || '' });
+          tombsChanged = true;
+        }
+        return;
+      }
+      const clean = sanitizeEvent(doc);
+      if (!clean) return;
+      pushed.set(doc.id, JSON.stringify(eventToCloudDoc(clean)));
+      const tomb = tombMap.get(doc.id);
+      if (tomb && syncTimeValue(tomb.deletedAt) >= syncTimeValue(clean.updatedAt)) return;
+      const local = localMap.get(doc.id);
+      if (!local) {
+        localMap.set(doc.id, clean);
+        eventsChanged = true;
+      } else if (syncTimeValue(clean.updatedAt) > syncTimeValue(local.updatedAt)) {
+        localMap.set(doc.id, clean);
+        eventsChanged = true;
+      }
+    });
+
+    let merged = Array.from(localMap.values());
+    if (stampLocalOnly) {
+      const now = syncNowIso();
+      merged = merged.map(ev => {
+        if (ev.updatedAt) return ev;
+        eventsChanged = true;
+        return { ...ev, updatedAt: now };
+      });
+    }
+    lastPushedEventsRef.current = pushed;
+    if (eventsChanged) setEvents(merged);
+    if (tombsChanged) setDeletedEvents(Array.from(tombMap.values()));
+    return merged;
+  };
+
+  // 差分だけをクラウドへ書く（本体イベント・墓標・設定・予定の写し）
+  const pushSync = async () => {
+    const fb = firebaseRef.current;
+    const user = syncUserRef.current;
+    if (!fb || !user || !syncReadyRef.current) return;
+    try {
+      setSyncStatus('syncing');
+      const db = fb.db;
+      const ops = [];
+      const nextPushed = new Map(lastPushedEventsRef.current);
+      const localIds = new Set();
+
+      eventsRef.current.forEach(ev => {
+        localIds.add(ev.id);
+        const doc = eventToCloudDoc(ev);
+        if (!doc) return;
+        const key = JSON.stringify(doc);
+        if (nextPushed.get(ev.id) !== key) {
+          ops.push({ ref: db.collection('users').doc(user.uid).collection('events').doc(encodeURIComponent(ev.id)), data: doc });
+          nextPushed.set(ev.id, key);
+        }
+      });
+      deletedEventsRef.current.forEach(t => {
+        if (localIds.has(t.id)) return;
+        const doc = { id: t.id, deleted: true, deletedAt: t.deletedAt, updatedAt: t.deletedAt };
+        const key = JSON.stringify(doc);
+        if (nextPushed.get(t.id) !== key) {
+          ops.push({ ref: db.collection('users').doc(user.uid).collection('events').doc(encodeURIComponent(t.id)), data: doc });
+          nextPushed.set(t.id, key);
+        }
+      });
+
+      if (!settingsUpdatedAtRef.current) {
+        settingsUpdatedAtRef.current = syncNowIso();
+        setSettingsUpdatedAt(settingsUpdatedAtRef.current);
+      }
+      const settingsPayload = { data: settingsRef.current, updatedAt: settingsUpdatedAtRef.current };
+      const settingsKey = JSON.stringify(settingsPayload);
+      if (lastPushedSettingsRef.current !== settingsKey) {
+        ops.push({
+          ref: db.collection('users').doc(user.uid).collection('private').doc('settings'),
+          data: settingsPayload,
+        });
+      }
+
+      // 予定の写し（共有スペースごと）
+      const nextProjections = { ...lastProjectionsRef.current };
+      spacesRef.current.forEach(space => {
+        const desired = new Map();
+        eventsRef.current.forEach(ev => {
+          const proj = toScheduleProjection(ev, user.uid, ev.updatedAt || syncNowIso());
+          if (proj) desired.set(`${user.uid}_${encodeURIComponent(ev.id)}`, proj);
+        });
+        const prevMap = lastProjectionsRef.current[space.id] || new Map();
+        const nextMap = new Map(prevMap);
+        desired.forEach((proj, docId) => {
+          const key = JSON.stringify(proj);
+          if (!prevMap.has(docId) || JSON.stringify(prevMap.get(docId)) !== key) {
+            ops.push({
+              ref: db.collection('spaces').doc(space.id).collection('scheduleEvents').doc(docId),
+              data: proj,
+            });
+            nextMap.set(docId, proj);
+          }
+        });
+        prevMap.forEach((proj, docId) => {
+          if (desired.has(docId) || proj.deletedAt) return;
+          const tomb = { ...proj, deletedAt: syncNowIso(), updatedAt: syncNowIso() };
+          ops.push({
+            ref: db.collection('spaces').doc(space.id).collection('scheduleEvents').doc(docId),
+            data: tomb,
+          });
+          nextMap.set(docId, tomb);
+        });
+        nextProjections[space.id] = nextMap;
+      });
+
+      for (let i = 0; i < ops.length; i += 450) {
+        const batch = db.batch();
+        ops.slice(i, i + 450).forEach(op => batch.set(op.ref, op.data));
+        await batch.commit();
+      }
+      lastPushedEventsRef.current = nextPushed;
+      lastPushedSettingsRef.current = settingsKey;
+      lastProjectionsRef.current = nextProjections;
+      setSyncStatus('synced');
+      setSyncError('');
+      syncErrorToastRef.current = '';
+    } catch (e) {
+      reportSyncError(e, 'オンライン保存に失敗しました');
+    }
+  };
+  const syncReadyRef = useRef(false);
+  const pushSyncRef = useRef(pushSync);
+  pushSyncRef.current = pushSync;
+
+  // 変更をデバウンスして書き込む
+  useEffect(() => {
+    if (!syncReady || !syncUser) return;
+    const timer = setTimeout(() => { pushSyncRef.current(); }, 800);
+    return () => clearTimeout(timer);
+  }, [events, deletedEvents, syncSettingsData, syncSpaces, syncReady, syncUser]);
+
+  // Firebase 初期化とログイン状態の監視。読めなくてもアプリはローカルで動く。
+  useEffect(() => {
+    let unsub = null;
+    let cancelled = false;
+    initFirebaseSync().then(fb => {
+      if (cancelled) return;
+      if (!fb) {
+        setSyncStatus('unavailable');
+        return;
+      }
+      firebaseRef.current = fb;
+      fb.auth.getRedirectResult().catch(e => reportSyncError(e, 'ログインに失敗しました'));
+      unsub = fb.auth.onAuthStateChanged(
+        user => {
+          setSyncUser(user ? { uid: user.uid, email: user.email || '', displayName: user.displayName || '' } : null);
+          if (!user) {
+            setSyncStatus('signed-out');
+            setSyncReady(false);
+            syncReadyRef.current = false;
+            setSyncSpaces([]);
+            setSharedScheduleEvents([]);
+            sharedBySpaceRef.current = {};
+            lastPushedEventsRef.current = new Map();
+            lastPushedSettingsRef.current = '';
+            lastProjectionsRef.current = {};
+          }
+        },
+        e => reportSyncError(e, 'ログイン状態の確認に失敗しました')
+      );
+    });
+    return () => { cancelled = true; if (unsub) unsub(); };
+  }, []);
+
+  const handleSyncLogin = async () => {
+    try {
+      setSyncStatus('syncing');
+      const fb = firebaseRef.current || await initFirebaseSync();
+      if (!fb) {
+        setSyncStatus('unavailable');
+        showToast('オンライン機能を読み込めませんでした（通信環境を確認してください）');
+        return;
+      }
+      firebaseRef.current = fb;
+      const provider = new fb.firebase.auth.GoogleAuthProvider();
+      if (isStandaloneApp()) {
+        await fb.auth.signInWithRedirect(provider);
+        return;
+      }
+      try {
+        await fb.auth.signInWithPopup(provider);
+      } catch (e) {
+        if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) {
+          await fb.auth.signInWithRedirect(provider);
+        } else if (e && e.code === 'auth/popup-closed-by-user') {
+          setSyncStatus('signed-out');
+        } else {
+          throw e;
+        }
+      }
+    } catch (e) {
+      reportSyncError(e, 'ログインに失敗しました');
+    }
+  };
+
+  const handleSyncLogout = async () => {
+    try {
+      const fb = firebaseRef.current;
+      if (fb) await fb.auth.signOut();
+      showToast('ログアウトしました（この端末のデータは残ります）');
+    } catch (e) {
+      reportSyncError(e, 'ログアウトに失敗しました');
+    }
+  };
+
+  const handleCreateSpace = async () => {
+    const fb = firebaseRef.current;
+    const user = syncUserRef.current;
+    if (!fb || !user) return;
+    try {
+      setSyncStatus('syncing');
+      await fb.db.collection('spaces').add({
+        name: '共有カレンダー',
+        ownerId: user.uid,
+        memberIds: [user.uid],
+        roles: { [user.uid]: 'owner' },
+        createdAt: syncNowIso(),
+        updatedAt: syncNowIso(),
+      });
+      showToast('共有カレンダーを作りました。招待リンクを相手に送ってください');
+    } catch (e) {
+      reportSyncError(e, '共有カレンダーの作成に失敗しました');
+    }
+  };
+
+  const handleCreateInvite = async (spaceId) => {
+    const fb = firebaseRef.current;
+    const user = syncUserRef.current;
+    if (!fb || !user) return;
+    try {
+      const inviteId = makeInviteId();
+      const expires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      await fb.db.collection('invites').doc(inviteId).set({
+        spaceId,
+        createdBy: user.uid,
+        role: 'editor',
+        createdAt: fb.firebase.firestore.Timestamp.now(),
+        expiresAt: fb.firebase.firestore.Timestamp.fromDate(expires),
+      });
+      const url = `${window.location.origin}${window.location.pathname}?join=${inviteId}`;
+      setInviteUrl(url);
+      try {
+        await navigator.clipboard.writeText(url);
+        showToast('招待リンクをコピーしました');
+      } catch {
+        showToast('招待リンクを作りました（下の欄からコピーしてください）');
+      }
+    } catch (e) {
+      reportSyncError(e, '招待リンクの作成に失敗しました');
+    }
+  };
+
+  const joinSpaceByInvite = async (inviteId) => {
+    const fb = firebaseRef.current;
+    const user = syncUserRef.current;
+    if (!fb || !user || !inviteId) return;
+    try {
+      setSyncStatus('syncing');
+      const inviteSnap = await fb.db.collection('invites').doc(inviteId).get();
+      if (!inviteSnap.exists) {
+        showToast('招待リンクが見つかりませんでした（期限切れの可能性があります）');
+        setSyncStatus('synced');
+        return;
+      }
+      const invite = inviteSnap.data();
+      const spaceRef = fb.db.collection('spaces').doc(invite.spaceId);
+      const spaceSnap = await spaceRef.get().catch(() => null);
+      if (spaceSnap && spaceSnap.exists && (spaceSnap.data().memberIds || []).includes(user.uid)) {
+        showToast('すでにこの共有カレンダーに参加しています');
+        setSyncStatus('synced');
+        return;
+      }
+      await spaceRef.update({
+        memberIds: fb.firebase.firestore.FieldValue.arrayUnion(user.uid),
+        [`roles.${user.uid}`]: 'editor',
+        lastInviteId: inviteId,
+        updatedAt: syncNowIso(),
+      });
+      showToast('共有カレンダーに参加しました');
+    } catch (e) {
+      reportSyncError(e, '共有カレンダーへの参加に失敗しました');
+    }
+  };
+
+  // 招待リンク（?join=...）で開かれたら、ログイン後に参加する
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const joinId = params.get('join');
+    if (joinId) {
+      setPendingJoinId(joinId);
+      setViewMode('settings');
+      window.history.replaceState({}, '', window.location.pathname);
+      showToast('共有カレンダーへの招待です。Googleでログインすると参加できます');
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!syncUser || !pendingJoinId || joinHandledRef.current === pendingJoinId) return;
+    joinHandledRef.current = pendingJoinId;
+    joinSpaceByInvite(pendingJoinId).finally(() => setPendingJoinId(''));
+  }, [syncUser, pendingJoinId]);
+
+  // ログインしたら初回統合 → リアルタイム購読
+  useEffect(() => {
+    const fb = firebaseRef.current;
+    if (!syncUser || !fb) return;
+    let cancelled = false;
+    const unsubs = [];
+    const scheduleUnsubs = {};
+
+    const start = async () => {
+      try {
+        setSyncStatus('syncing');
+        const db = fb.db;
+        const userRef = db.collection('users').doc(syncUser.uid);
+
+        const [eventsSnap, settingsSnap] = await Promise.all([
+          userRef.collection('events').get(),
+          userRef.collection('private').doc('settings').get(),
+        ]);
+        if (cancelled) return;
+
+        mergeCloudEvents(eventsSnap.docs.map(d => d.data()), true);
+
+        if (settingsSnap.exists) {
+          const cloud = settingsSnap.data();
+          const cloudTime = syncTimeValue(cloud.updatedAt);
+          const localTime = syncTimeValue(settingsUpdatedAtRef.current);
+          if (cloudTime > localTime && (localTime > 0 || isDefaultSettings(settingsRef.current))) {
+            applyRemoteSettings(cloud.data);
+            setSettingsUpdatedAt(cloud.updatedAt);
+            lastPushedSettingsRef.current = JSON.stringify(cloud);
+          }
+          // ローカルが新しい／未同期で中身がある場合はローカルを正として書き込む
+        }
+
+        syncReadyRef.current = true;
+        setSyncReady(true);
+        await pushSyncRef.current();
+        if (cancelled) return;
+
+        unsubs.push(userRef.collection('events').onSnapshot(
+          snap => mergeCloudEvents(snap.docs.map(d => d.data()), false),
+          e => reportSyncError(e, '予定の同期に失敗しました')
+        ));
+        unsubs.push(userRef.collection('private').doc('settings').onSnapshot(
+          snap => {
+            if (!snap.exists) return;
+            const cloud = snap.data();
+            if (syncTimeValue(cloud.updatedAt) > syncTimeValue(settingsUpdatedAtRef.current)) {
+              applyRemoteSettings(cloud.data);
+              setSettingsUpdatedAt(cloud.updatedAt);
+              lastPushedSettingsRef.current = JSON.stringify(cloud);
+            }
+          },
+          e => reportSyncError(e, '設定の同期に失敗しました')
+        ));
+        unsubs.push(db.collection('spaces').where('memberIds', 'array-contains', syncUser.uid).onSnapshot(
+          snap => {
+            const spaces = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            setSyncSpaces(spaces);
+            const ids = new Set(spaces.map(s => s.id));
+            Object.keys(scheduleUnsubs).forEach(spaceId => {
+              if (!ids.has(spaceId)) {
+                scheduleUnsubs[spaceId]();
+                delete scheduleUnsubs[spaceId];
+                delete sharedBySpaceRef.current[spaceId];
+              }
+            });
+            spaces.forEach(space => {
+              if (scheduleUnsubs[space.id]) return;
+              scheduleUnsubs[space.id] = db.collection('spaces').doc(space.id)
+                .collection('scheduleEvents').onSnapshot(
+                  sSnap => {
+                    sharedBySpaceRef.current[space.id] = sSnap.docs
+                      .map(d => d.data())
+                      .filter(p => p.ownerId !== syncUser.uid)
+                      .map(p => projectionToDisplayEvent(p, space.id))
+                      .filter(Boolean);
+                    setSharedScheduleEvents(Object.values(sharedBySpaceRef.current).flat());
+                  },
+                  e => reportSyncError(e, '共有予定の取得に失敗しました')
+                );
+            });
+            setSharedScheduleEvents(Object.values(sharedBySpaceRef.current).flat());
+          },
+          e => reportSyncError(e, '共有カレンダーの取得に失敗しました')
+        ));
+      } catch (e) {
+        if (!cancelled) reportSyncError(e, 'オンライン同期の開始に失敗しました');
+      }
+    };
+    start();
+
+    return () => {
+      cancelled = true;
+      unsubs.forEach(u => u());
+      Object.values(scheduleUnsubs).forEach(u => u());
+    };
+  }, [syncUser]);
 
   useEffect(() => {
     const standaloneMatch = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
@@ -534,8 +1097,13 @@ function App() {
 
   const activeBaseEvents = isViewingShared ? (sharedEvents || []) : events;
   const allDisplayEvents = useMemo(
-    () => [...activeBaseEvents, ...autoPaydayEvents, ...cardWithdrawalEvents],
-    [activeBaseEvents, autoPaydayEvents, cardWithdrawalEvents]
+    () => [
+      ...activeBaseEvents,
+      ...(isViewingShared ? [] : sharedScheduleEvents),
+      ...autoPaydayEvents,
+      ...cardWithdrawalEvents,
+    ],
+    [activeBaseEvents, sharedScheduleEvents, isViewingShared, autoPaydayEvents, cardWithdrawalEvents]
   );
 
   const pinnedEventsList = useMemo(
@@ -984,6 +1552,7 @@ function App() {
     return allDisplayEvents
       .filter(ev => {
         if (!ev || !ev.date || !ev.date.startsWith(monthPrefix)) return false;
+        if (ev.isSharedSchedule) return false;
         if ((Number(ev.amount) || 0) <= 0 && !ev.isShift) return false;
         if (financeFilter === 'expense') return ev.isExpense;
         if (financeFilter === 'income') return !ev.isExpense;
@@ -1192,6 +1761,8 @@ const handleTouchStart = (e) => {
       reminder: 'none',
       isPinned: false,
       groupId: null,
+      shareSchedule: null,
+      sharedMemo: '',
     });
     setIsModalOpen(true);
   };
@@ -1617,10 +2188,17 @@ const handleTouchStart = (e) => {
     if (!deleteConfirmModal) return;
     const { ev } = deleteConfirmModal;
     setUndoSnapshot({ events: [...events] });
+    const now = syncNowIso();
     if (scope === 'group' && ev.groupId) {
+      const removed = events.filter(item => item.groupId === ev.groupId);
+      setDeletedEvents(prev => [
+        ...prev.filter(t => !removed.some(item => item.id === t.id)),
+        ...removed.map(item => ({ id: item.id, deletedAt: now })),
+      ]);
       setEvents(prev => prev.filter(item => item.groupId !== ev.groupId));
       showToast('繰り返しグループを削除しました', true);
     } else {
+      setDeletedEvents(prev => [...prev.filter(t => t.id !== ev.id), { id: ev.id, deletedAt: now }]);
       setEvents(prev => prev.filter(item => item.id !== ev.id));
       showToast(`「${ev.title}」を削除しました`, true);
     }
@@ -1629,7 +2207,10 @@ const handleTouchStart = (e) => {
 
   const handleUndoDelete = () => {
     if (!undoSnapshot) return;
-    setEvents(undoSnapshot.events);
+    const now = syncNowIso();
+    const restoredIds = new Set(undoSnapshot.events.map(ev => ev.id));
+    setDeletedEvents(prev => prev.filter(t => !restoredIds.has(t.id)));
+    setEvents(undoSnapshot.events.map(ev => ({ ...ev, updatedAt: now })));
     setUndoSnapshot(null);
     setToastMsg('削除を取り消して復元しました');
   };
@@ -2276,6 +2857,15 @@ const handleTouchStart = (e) => {
             templates={templates}
             updateJobPayDay={updateJobPayDay}
             usableRemainingThisMonth={usableRemainingThisMonth}
+            syncUser={syncUser}
+            syncStatus={syncStatus}
+            syncError={syncError}
+            syncSpaces={syncSpaces}
+            inviteUrl={inviteUrl}
+            onSyncLogin={handleSyncLogin}
+            onSyncLogout={handleSyncLogout}
+            onCreateSpace={handleCreateSpace}
+            onCreateInvite={handleCreateInvite}
           />
         )}
       </main>

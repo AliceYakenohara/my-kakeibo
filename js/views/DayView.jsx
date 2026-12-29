@@ -197,7 +197,7 @@ function DayView({
             const isShared = ev.isSharedImport;
             const isPayday = ev.isAutoPayday;
             const isWithdrawal = ev.isCardWithdrawal;
-            const isFixed = isPayday || isWithdrawal;
+            const isFixed = isPayday || isWithdrawal || ev.isSharedSchedule;
             const hasReminder = ev.reminder && ev.reminder !== 'none';
             const diffPay = isPayday && ev.actualAmount !== null ? ev.actualAmount - ev.calculatedAmount : 0;
 
