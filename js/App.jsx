@@ -721,6 +721,25 @@ function App() {
     }
   };
 
+  // 相手の共有予定を直接取り直す（リアルタイム通知が遅れても表示できるように）
+  const refreshSharedEvents = async (spaceIds) => {
+    const fb = firebaseRef.current;
+    const user = syncUserRef.current;
+    if (!fb || !user || !spaceIds || spaceIds.length === 0) return;
+    try {
+      await Promise.all(spaceIds.map(async (spaceId) => {
+        const snap = await fb.db.collection('spaces').doc(spaceId)
+          .collection('scheduleEvents').get();
+        sharedBySpaceRef.current[spaceId] = snap.docs
+          .map(d => d.data())
+          .filter(pr => pr.ownerId !== user.uid)
+          .map(pr => projectionToDisplayEvent(pr, spaceId))
+          .filter(Boolean);
+      }));
+      setSharedScheduleEvents(Object.values(sharedBySpaceRef.current).flat());
+    } catch (e) { console.warn('shared events refresh failed:', e); }
+  };
+
   const handleCreateSpace = async () => {
     const fb = firebaseRef.current;
     const user = syncUserRef.current;
@@ -864,6 +883,8 @@ function App() {
         setSyncSpaces(prev => prev.some(s => s.id === joined.id) ? prev : [...prev, joined]);
       }
       setSyncStatus('synced');
+      await refreshSharedEvents([invite.spaceId]);
+      pushSyncRef.current();
       showToast('共有カレンダーに参加しました');
     } catch (e) {
       reportSyncError(e, '共有カレンダーへの参加に失敗しました');
@@ -1022,6 +1043,7 @@ function App() {
           const pending = prev.filter(s => !ids.has(s.id) && s.ownerId === user.uid && (s.memberIds || []).length === 1);
           return [...spaces, ...pending];
         });
+        await refreshSharedEvents(spaces.map(s => s.id));
       } catch (e) { console.warn('sync refresh failed:', e); }
     };
     document.addEventListener('visibilitychange', refreshSyncOnVisible);
