@@ -727,15 +727,19 @@ function App() {
     if (!fb || !user) return;
     try {
       setSyncStatus('syncing');
-      await fb.db.collection('spaces').add({
+      const spaceData = {
         name: '共有カレンダー',
         ownerId: user.uid,
         memberIds: [user.uid],
         roles: { [user.uid]: 'owner' },
         createdAt: syncNowIso(),
         updatedAt: syncNowIso(),
-      });
-      showToast('共有カレンダーを作りました。招待リンクを相手に送ってください');
+      };
+      const ref = await fb.db.collection('spaces').add(spaceData);
+      // ホーム画面アプリではリアルタイム通知が遅れることがあるため即時反映する
+      setSyncSpaces(prev => prev.some(s => s.id === ref.id) ? prev : [...prev, { id: ref.id, ...spaceData }]);
+      setSyncStatus('synced');
+      showToast('共有カレンダーを作りました。下の「招待リンクを作ってコピー」から相手に送ってください');
     } catch (e) {
       reportSyncError(e, '共有カレンダーの作成に失敗しました');
     }
@@ -821,6 +825,7 @@ function App() {
         });
         showToast('共有カレンダーから抜けました');
       }
+      setSyncSpaces(prev => prev.filter(s => s.id !== space.id));
       setSyncStatus('synced');
     } catch (e) {
       reportSyncError(e, isOwner ? '共有カレンダーの削除に失敗しました' : '共有カレンダーからの退出に失敗しました');
@@ -975,6 +980,34 @@ function App() {
       Object.values(scheduleUnsubs).forEach(u => u());
     };
   }, [syncUser]);
+
+  // ホーム画面アプリは裏に回ると通信が止まるため、戻ってきたら取り直す
+  useEffect(() => {
+    const refreshSyncOnVisible = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const fb = firebaseRef.current;
+      const user = syncUserRef.current;
+      if (!fb || !user) return;
+      try {
+        await fb.db.enableNetwork().catch(() => {});
+        const snap = await fb.db.collection('spaces')
+          .where('memberIds', 'array-contains', user.uid).get();
+        const spaces = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        setSyncSpaces(prev => {
+          const ids = new Set(spaces.map(s => s.id));
+          // 作成直後でサーバー反映前のものは残す
+          const pending = prev.filter(s => !ids.has(s.id) && s.ownerId === user.uid && (s.memberIds || []).length === 1);
+          return [...spaces, ...pending];
+        });
+      } catch (e) { console.warn('sync refresh failed:', e); }
+    };
+    document.addEventListener('visibilitychange', refreshSyncOnVisible);
+    window.addEventListener('focus', refreshSyncOnVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', refreshSyncOnVisible);
+      window.removeEventListener('focus', refreshSyncOnVisible);
+    };
+  }, []);
 
   useEffect(() => {
     const standaloneMatch = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
