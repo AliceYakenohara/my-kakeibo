@@ -12,9 +12,11 @@ function SyncSettings({
   onCreateSpace,
   onCreateInvite,
   onDeleteSpace,
+  onJoinByInviteText,
 }) {
   const inviteRef = useRef(null);
   const [inviteCopied, setInviteCopied] = useState(false);
+  const [joinText, setJoinText] = useState('');
   useEffect(() => {
     if (inviteUrl && inviteRef.current) {
       inviteRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -138,6 +140,24 @@ function SyncSettings({
           )}
         </div>
       )}
+      <div className="space-y-1.5 bg-stone-50 border border-stone-200 rounded-xl p-2.5">
+        <div className="text-[11px] text-stone-600 font-bold">招待リンクから参加</div>
+        <div className="text-[11px] text-stone-500">ホーム画面アプリではリンクを開かず、ここに貼ってください。未ログインの場合はログイン後に参加します。</div>
+        <textarea
+          rows={2}
+          value={joinText}
+          onChange={e => setJoinText(e.target.value)}
+          placeholder="招待リンクを貼り付け"
+          className="w-full p-2 border border-stone-200 rounded-xl bg-white text-[11px] break-all"
+        />
+        <button
+          type="button"
+          onClick={() => { if (onJoinByInviteText(joinText)) setJoinText(''); }}
+          className="w-full bg-stone-800 hover:bg-stone-700 text-white py-2 rounded-xl font-bold"
+        >
+          この招待で参加する
+        </button>
+      </div>
     </div>
   );
 }

@@ -858,10 +858,33 @@ function App() {
         lastInviteId: inviteId,
         updatedAt: syncNowIso(),
       });
+      const joinedSnap = await spaceRef.get().catch(() => null);
+      if (joinedSnap && joinedSnap.exists) {
+        const joined = { id: joinedSnap.id, ...joinedSnap.data() };
+        setSyncSpaces(prev => prev.some(s => s.id === joined.id) ? prev : [...prev, joined]);
+      }
+      setSyncStatus('synced');
       showToast('共有カレンダーに参加しました');
     } catch (e) {
       reportSyncError(e, '共有カレンダーへの参加に失敗しました');
     }
+  };
+
+  // 招待リンクを貼り付けて参加（ホーム画面アプリはリンクから直接開けないため）
+  const handleJoinByInviteText = (text) => {
+    const raw = String(text || '').trim();
+    const match = raw.match(/[?&]join=([A-Za-z0-9_-]+)/);
+    const inviteId = match ? match[1] : (/^[A-Za-z0-9_-]{8,}$/.test(raw) ? raw : '');
+    if (!inviteId) {
+      showToast('招待リンクが見つかりませんでした。リンク全体を貼ってください');
+      return false;
+    }
+    joinHandledRef.current = '';
+    setPendingJoinId(inviteId);
+    if (!syncUserRef.current) {
+      showToast('招待を受け付けました。Googleでログインすると参加できます');
+    }
+    return true;
   };
 
   // 招待リンク（?join=...）で開かれたら、ログイン後に参加する
@@ -3164,6 +3187,7 @@ const handleTouchStart = (e) => {
             onCreateSpace={handleCreateSpace}
             onCreateInvite={handleCreateInvite}
             onDeleteSpace={handleDeleteSpace}
+            onJoinByInviteText={handleJoinByInviteText}
           />
         )}
       </main>
