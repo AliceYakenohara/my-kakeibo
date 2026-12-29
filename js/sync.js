@@ -155,6 +155,7 @@ function initFirebaseSync() {
         : firebase.initializeApp(FIREBASE_CONFIG);
       const auth = firebase.auth(app);
       // ログイン状態を端末に保持する（既定でも保持されるが明示する）
+      if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(() => {}); }
       try { await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) { console.warn('Auth persistence:', e && e.code); }
       const db = firebase.firestore(app);
       // オフライン永続化（失敗しても起動を止めない）
@@ -228,4 +229,34 @@ async function requestGoogleIdToken() {
       text: 'signin_with', shape: 'pill', width: 280, locale: 'ja',
     });
   });
+}
+
+// 前回ログイン済みなら、起動時に自動で再ログインを試みる
+// （ホーム画面アプリでログイン状態が消えた場合の救済）
+async function trySilentGoogleSignIn(fb) {
+  try {
+    await loadScriptOnce('https://accounts.google.com/gsi/client');
+    if (!window.google || !google.accounts || !google.accounts.id) return false;
+    const credential = await new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      setTimeout(() => finish(null), 5000);
+      google.accounts.id.initialize({
+        client_id: GOOGLE_WEB_CLIENT_ID,
+        callback: (res) => finish(res && res.credential ? res.credential : null),
+        auto_select: true,
+        cancel_on_tap_outside: false,
+      });
+      google.accounts.id.prompt((notification) => {
+        if (notification.isNotDisplayed() || notification.isSkippedMoment()) finish(null);
+      });
+    });
+    if (!credential) return false;
+    const cred = fb.firebase.auth.GoogleAuthProvider.credential(credential);
+    await fb.auth.signInWithCredential(cred);
+    return true;
+  } catch (e) {
+    console.warn('silent sign-in failed:', e);
+    return false;
+  }
 }

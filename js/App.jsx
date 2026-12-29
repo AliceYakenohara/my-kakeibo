@@ -378,6 +378,7 @@ function App() {
   const applyingRemoteSettingsRef = useRef(false);
   const syncErrorToastRef = useRef('');
   const joinHandledRef = useRef('');
+  const silentSignInTriedRef = useRef(false);
 
   const syncSettingsData = {
     jobs, monthlyBudget, categoryBudgets, baseBalance, templates,
@@ -646,6 +647,16 @@ function App() {
       fb.auth.getRedirectResult().catch(e => reportSyncError(e, 'ログインに失敗しました'));
       unsub = fb.auth.onAuthStateChanged(
         user => {
+          if (user) {
+            try { localStorage.setItem('kakeibo_was_signed_in', '1'); } catch (e) {}
+          } else {
+            let wasSignedIn = false;
+            try { wasSignedIn = localStorage.getItem('kakeibo_was_signed_in') === '1'; } catch (e) {}
+            if (wasSignedIn && !silentSignInTriedRef.current) {
+              silentSignInTriedRef.current = true;
+              trySilentGoogleSignIn(fb);
+            }
+          }
           setSyncUser(user ? { uid: user.uid, email: user.email || '', displayName: user.displayName || '' } : null);
           if (!user) {
             setSyncStatus('signed-out');
