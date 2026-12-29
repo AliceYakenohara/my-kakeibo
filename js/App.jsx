@@ -602,17 +602,19 @@ function App() {
       }
       firebaseRef.current = fb;
       const provider = new fb.firebase.auth.GoogleAuthProvider();
-      if (isStandaloneApp()) {
-        await fb.auth.signInWithRedirect(provider);
-        return;
-      }
+      // リダイレクト方式は、アプリのドメイン（github.io）と認証ドメイン
+      // （firebaseapp.com）が違うため、ブラウザのストレージ分離で
+      // ログイン結果が戻ってこず「未ログインのまま」になることがある。
+      // ホーム画面アプリでもまずポップアップ方式を試し、
+      // ブロックされた場合だけリダイレクトへ切り替える。
       try {
         await fb.auth.signInWithPopup(provider);
       } catch (e) {
-        if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) {
+        if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment' || e.code === 'auth/cancelled-popup-request')) {
           await fb.auth.signInWithRedirect(provider);
         } else if (e && e.code === 'auth/popup-closed-by-user') {
           setSyncStatus('signed-out');
+          showToast('ログインがキャンセルされました。もう一度お試しください');
         } else {
           throw e;
         }

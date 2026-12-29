@@ -152,6 +152,8 @@ function initFirebaseSync() {
         ? firebase.app()
         : firebase.initializeApp(FIREBASE_CONFIG);
       const auth = firebase.auth(app);
+      // ログイン状態を端末に保持する（既定でも保持されるが明示する）
+      try { await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL); } catch (e) { console.warn('Auth persistence:', e && e.code); }
       const db = firebase.firestore(app);
       // オフライン永続化（失敗しても起動を止めない）
       try {
