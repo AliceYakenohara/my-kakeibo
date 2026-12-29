@@ -11,3 +11,6 @@ const FIREBASE_CONFIG = {
 
 // compat SDK のバージョン（CDN から読む。ビルドなし維持のため）
 const FIREBASE_SDK_VERSION = '10.12.2';
+
+// Google Identity Services 用のウェブクライアントID（公開前提の識別子）
+const GOOGLE_WEB_CLIENT_ID = '284396963550-d23ngqhsd76fcphdmiscolreq4f76s77.apps.googleusercontent.com';

@@ -181,3 +181,49 @@ function makeInviteId() {
   buf.forEach(b => { out += chars[b % chars.length]; });
   return out;
 }
+
+// Google Identity Services でアプリ内から直接IDトークンを受け取る。
+// ホーム画面アプリ（PWA）ではポップアップ/リダイレクト方式だと
+// Safari側でログインが完了してアプリに戻ってこないため、この方式を使う。
+async function requestGoogleIdToken() {
+  await loadScriptOnce('https://accounts.google.com/gsi/client');
+  if (!window.google || !google.accounts || !google.accounts.id) {
+    throw new Error('Googleログインを読み込めませんでした');
+  }
+  return new Promise((resolve, reject) => {
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
+    const box = document.createElement('div');
+    box.style.cssText = 'background:#fff;border-radius:16px;padding:20px;width:100%;max-width:320px;text-align:center;font-family:sans-serif;';
+    const title = document.createElement('div');
+    title.textContent = 'Googleアカウントでログイン';
+    title.style.cssText = 'font-weight:bold;font-size:14px;color:#1e293b;margin-bottom:14px;';
+    const btnWrap = document.createElement('div');
+    btnWrap.style.cssText = 'display:flex;justify-content:center;min-height:44px;';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'キャンセル';
+    cancel.style.cssText = 'margin-top:14px;background:none;border:none;color:#64748b;font-size:13px;font-weight:bold;';
+    const cleanup = () => { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); };
+    cancel.onclick = () => { cleanup(); const e = new Error('cancelled'); e.code = 'auth/popup-closed-by-user'; reject(e); };
+    box.appendChild(title);
+    box.appendChild(btnWrap);
+    box.appendChild(cancel);
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    google.accounts.id.initialize({
+      client_id: GOOGLE_WEB_CLIENT_ID,
+      callback: (res) => {
+        cleanup();
+        if (res && res.credential) resolve(res.credential);
+        else reject(new Error('Googleログインに失敗しました'));
+      },
+      auto_select: false,
+      cancel_on_tap_outside: false,
+    });
+    google.accounts.id.renderButton(btnWrap, {
+      type: 'standard', theme: 'outline', size: 'large',
+      text: 'signin_with', shape: 'pill', width: 280, locale: 'ja',
+    });
+  });
+}

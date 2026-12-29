@@ -608,6 +608,19 @@ function App() {
       // ホーム画面アプリでもまずポップアップ方式を試し、
       // ブロックされた場合だけリダイレクトへ切り替える。
       try {
+        // まずアプリ内で完結する方式（ホーム画面アプリでも戻ってくる）
+        const idToken = await requestGoogleIdToken();
+        const credential = fb.firebase.auth.GoogleAuthProvider.credential(idToken);
+        await fb.auth.signInWithCredential(credential);
+        return;
+      } catch (gisError) {
+        if (gisError && gisError.code === 'auth/popup-closed-by-user') {
+          setSyncStatus('signed-out');
+          return;
+        }
+        console.warn('GIS login failed, falling back to popup:', gisError);
+      }
+      try {
         await fb.auth.signInWithPopup(provider);
       } catch (e) {
         if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment' || e.code === 'auth/cancelled-popup-request')) {
