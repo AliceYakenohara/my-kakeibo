@@ -212,6 +212,12 @@ function DayView({
                         border: '1px solid #6EE7B7',
                         borderLeft: `4px solid ${ev.color}`,
                       }
+                    : ev.isSharedSchedule
+                    ? {
+                        backgroundColor: darkMode ? 'rgba(124,58,237,0.22)' : 'rgba(124,58,237,0.08)',
+                        border: `1px dashed ${SHARED_EVENT_COLOR}`,
+                        borderLeft: `4px solid ${SHARED_EVENT_COLOR}`,
+                      }
                     : isShared
                     ? {
                         backgroundColor: `${ev.color}18`,
@@ -262,9 +268,9 @@ function DayView({
                         {isShared && (
                           <span
                             className="text-[10px] font-bold px-2 py-0.5 rounded-md text-white tracking-wide"
-                            style={{ backgroundColor: ev.color }}
+                            style={{ backgroundColor: ev.isSharedSchedule ? SHARED_EVENT_COLOR : ev.color }}
                           >
-                            {ev.sharedBadge || '共有'}
+                            {ev.isSharedSchedule ? '👥 共有（相手）' : ev.sharedBadge || '共有'}
                           </span>
                         )}
                         <span className={`font-bold text-sm ${isEffectivelyDone(ev) && !isFixed ? 'line-through text-slate-400' : 'text-slate-800'}`}>
@@ -337,7 +343,9 @@ function DayView({
                             {ev.cardItems.map(item => (
                               <div key={item.id} className="flex justify-between text-slate-600">
                                 <span className="truncate">{item.date.slice(5).replace('-', '/')} {item.title}</span>
-                                <span className="shrink-0 ml-2">{item.amount.toLocaleString()}円</span>
+                                <span className="shrink-0 ml-2">
+                                {item.amount.toLocaleString()}円{item.balanceExcluded ? '（残高除外）' : ''}
+                              </span>
                               </div>
                             ))}
                             <div className="text-[10px] text-slate-400 pt-1 border-t border-stone-100">

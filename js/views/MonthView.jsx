@@ -87,9 +87,13 @@ function MonthView({
                       <div
                         key={ev.id}
                         className="text-[9px] leading-tight px-1 py-0.5 rounded truncate font-bold text-white"
-                        style={{ backgroundColor: ev.color }}
+                        style={
+                          ev.isSharedSchedule
+                            ? { backgroundColor: SHARED_EVENT_COLOR, border: '1px dashed rgba(255,255,255,0.9)' }
+                            : { backgroundColor: ev.color }
+                        }
                       >
-                        {ev.isPinned ? `📌${ev.title}` : ev.title}
+                        {ev.isSharedSchedule ? `👥${ev.title}` : ev.isPinned ? `📌${ev.title}` : ev.title}
                       </div>
                     ))}
                     {cellEvents.length > 2 && (
@@ -103,6 +107,15 @@ function MonthView({
             );
           })}
         </div>
+        {calendarDays.some(d => d && getEventsForDate(d).some(ev => ev.isSharedSchedule)) && (
+          <div className="flex items-center gap-1.5 px-3 py-1.5 border-t border-stone-100 text-[10px] text-slate-500">
+            <span
+              className="inline-block w-3 h-3 rounded shrink-0"
+              style={{ backgroundColor: SHARED_EVENT_COLOR, border: '1px dashed rgba(255,255,255,0.9)' }}
+            />
+            <span>紫＋👥 は相手から共有された予定（読み取り専用）</span>
+          </div>
+        )}
       </div>
     </div>
   );

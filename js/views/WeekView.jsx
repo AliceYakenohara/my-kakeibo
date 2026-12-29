@@ -74,15 +74,24 @@ function WeekView({
               ) : (
                 <div className="space-y-1">
                   {evs.map(ev => (
-                    <div key={ev.id} className="flex items-center justify-between text-xs">
+                    <div
+                      key={ev.id}
+                      className="flex items-center justify-between text-xs rounded-lg px-1.5 py-1"
+                      style={ev.isSharedSchedule ? { backgroundColor: 'rgba(124,58,237,0.10)', borderLeft: `3px dashed ${SHARED_EVENT_COLOR}` } : undefined}
+                    >
                       <div className="flex items-center space-x-2 truncate">
-                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: ev.color }} />
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: ev.isSharedSchedule ? SHARED_EVENT_COLOR : ev.color }} />
                         <span className="text-[10px] text-slate-400 shrink-0">
                           {ev.isAllDay ? '終日' : ev.startTime}
                         </span>
                         <span className={`font-bold truncate ${isEffectivelyDone(ev) && !ev.isAutoPayday ? 'line-through text-slate-400' : 'text-slate-700'}`}>
                           {ev.title}
                         </span>
+                        {ev.isSharedSchedule && (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded text-white shrink-0" style={{ backgroundColor: SHARED_EVENT_COLOR }}>
+                            👥共有
+                          </span>
+                        )}
                       </div>
                     </div>
                   ))}

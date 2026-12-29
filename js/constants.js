@@ -34,4 +34,7 @@ const IMPORT_COLOR_PRESETS = [
   { name: 'ローズ', color: '#BE4B6A' },
 ];
 
+// 相手から共有された予定の専用色（自分の予定の色と混同しない紫）
+const SHARED_EVENT_COLOR = '#7C3AED';
+
 const WEEKDAY_LABELS = ['日', '月', '火', '水', '木', '金', '土'];

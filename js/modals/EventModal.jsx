@@ -292,7 +292,7 @@ function EventModal({
                   <span className="font-bold text-slate-600">共有カレンダーに予定だけ共有する</span>
                   <input
                     type="checkbox"
-                    className="accent-emerald-700 w-4 h-4 shrink-0 ml-2"
+                    className="accent-emerald-700 w-5 h-5 shrink-0 ml-2"
                     checked={newEvent.shareSchedule !== false}
                     onChange={e => setNewEvent({ ...newEvent, shareSchedule: e.target.checked })}
                   />
@@ -489,7 +489,7 @@ function EventModal({
                   <span className="font-bold text-slate-600">予定として共有カレンダーに出す</span>
                   <input
                     type="checkbox"
-                    className="accent-emerald-700 w-4 h-4 shrink-0 ml-2"
+                    className="accent-emerald-700 w-5 h-5 shrink-0 ml-2"
                     checked={newEvent.shareSchedule === true}
                     onChange={e => setNewEvent({ ...newEvent, shareSchedule: e.target.checked })}
                   />
@@ -715,7 +715,7 @@ function EventModal({
                   <span className="font-bold text-slate-600">共有カレンダーに予定だけ共有する</span>
                   <input
                     type="checkbox"
-                    className="accent-emerald-700 w-4 h-4 shrink-0 ml-2"
+                    className="accent-emerald-700 w-5 h-5 shrink-0 ml-2"
                     checked={newEvent.shareSchedule !== false}
                     onChange={e => setNewEvent({ ...newEvent, shareSchedule: e.target.checked })}
                   />

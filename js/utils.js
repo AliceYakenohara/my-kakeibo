@@ -70,52 +70,97 @@ function calcShiftDetails(startTime, endTime, job) {
   };
 }
 
+// 実在する日付か（2026-02-31 のような日付を弾く）
+function isValidDateStr(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split('-').map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+function safeTimeStr(s) {
+  if (typeof s !== 'string' || !/^\d{2}:\d{2}$/.test(s)) return '';
+  const [h, m] = s.split(':').map(Number);
+  return h <= 23 && m <= 59 ? s : '';
+}
+
+function safeAmount(v) {
+  const n = Number(v);
+  if (!isFinite(n) || n <= 0) return 0;
+  return Math.min(Math.round(n), 100000000);
+}
+
+function safeStr(v, max) {
+  return typeof v === 'string' ? v.slice(0, max) : '';
+}
+
+// シフト計算の付随情報。勤務先を消したり締め日を変えても
+// 給料日の所属月が動かないよう、登録時の締め日・給料日・勤務先名も残す
+function sanitizeShiftMeta(meta) {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
+  const num = (v) => (isFinite(Number(v)) ? Number(v) : 0);
+  const out = {
+    workHours: num(meta.workHours),
+    nightHours: num(meta.nightHours),
+    breakMins: num(meta.breakMins),
+    transport: num(meta.transport),
+    pay: num(meta.pay),
+  };
+  if (meta.closingDay !== undefined) out.closingDay = Math.max(0, Math.min(31, num(meta.closingDay)));
+  if (meta.payDay !== undefined) out.payDay = Math.max(1, Math.min(31, num(meta.payDay) || 25));
+  if (typeof meta.jobName === 'string') out.jobName = meta.jobName.slice(0, 100);
+  return out;
+}
+
 function sanitizeEvent(ev, idx = 0) {
-  if (!ev || typeof ev !== 'object') return null;
-  const safeDate = typeof ev.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ev.date)
-    ? ev.date
-    : getLocalDateStr();
-  const safeEnd = typeof ev.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ev.endDate)
-    ? ev.endDate
-    : safeDate;
+  if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return null;
+  const safeDate = isValidDateStr(ev.date) ? ev.date : getLocalDateStr();
+  const safeEnd = isValidDateStr(ev.endDate) ? ev.endDate : safeDate;
   return {
-    id: ev.id || `ev_san_${Date.now()}_${idx}`,
-    title: String(ev.title || '無題の予定'),
+    id: typeof ev.id === 'string' && ev.id ? ev.id.slice(0, 128) : `ev_san_${Date.now()}_${idx}`,
+    title: typeof ev.title === 'string' && ev.title ? ev.title.slice(0, 200) : '無題の予定',
     date: safeDate,
     endDate: safeEnd < safeDate ? safeDate : safeEnd,
     isAllDay: Boolean(ev.isAllDay),
-    startTime: ev.startTime || '',
-    endTime: ev.endTime || '',
-    color: ev.color || '#3E7B67',
-    amount: Number(ev.amount) || 0,
+    startTime: safeTimeStr(ev.startTime),
+    endTime: safeTimeStr(ev.endTime),
+    color: /^#[0-9A-Fa-f]{6}$/.test(ev.color || '') ? ev.color : '#3E7B67',
+    amount: safeAmount(ev.amount),
     isExpense: ev.isExpense !== false,
     isShift: Boolean(ev.isShift),
-    jobId: ev.jobId || '',
-    shiftMeta: ev.shiftMeta || null,
+    jobId: safeStr(ev.jobId, 128),
+    shiftMeta: sanitizeShiftMeta(ev.shiftMeta),
     completed: Boolean(ev.completed),
-    memo: ev.memo || '',
-    subItems: Array.isArray(ev.subItems) ? ev.subItems : [],
-    reminder: ev.reminder || 'none',
+    memo: safeStr(ev.memo, 2000),
+    subItems: Array.isArray(ev.subItems)
+      ? ev.subItems.slice(0, 50).filter(s => s && typeof s === 'object').map((s, i) => ({
+          id: typeof s.id === 'string' && s.id ? s.id.slice(0, 128) : `sub_san_${i}`,
+          name: safeStr(s.name, 100),
+          price: safeAmount(s.price),
+        }))
+      : [],
+    reminder: ['none', '0', '15', '30', '60', '1440'].includes(String(ev.reminder)) ? String(ev.reminder) : 'none',
     isPinned: Boolean(ev.isPinned),
-    groupId: ev.groupId || null,
+    groupId: typeof ev.groupId === 'string' && ev.groupId ? ev.groupId.slice(0, 128) : null,
     isSharedImport: Boolean(ev.isSharedImport),
-    sharedBadge: ev.sharedBadge || '',
-    subscriptionId: ev.subscriptionId || '',
+    sharedBadge: safeStr(ev.sharedBadge, 20),
+    subscriptionId: safeStr(ev.subscriptionId, 128),
     balanceExcluded: Boolean(ev.balanceExcluded),
     // 登録したタブ（'finance' = 収支 / 'schedule' = 予定）。以前のデータには無い
     entryKind: ev.entryKind === 'finance' || ev.entryKind === 'schedule' ? ev.entryKind : '',
     // 支払方法（'card' = クレカ。空なら現金・口座）
     paymentMethod: ev.paymentMethod === 'card' ? 'card' : '',
-    cardId: ev.cardId || '',
+    cardId: safeStr(ev.cardId, 128),
     // 引き落とし済みになった日（設定を変えても動かさないために記録する）
-    cardBilledDate: typeof ev.cardBilledDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ev.cardBilledDate) ? ev.cardBilledDate : '',
+    cardBilledDate: isValidDateStr(ev.cardBilledDate) ? ev.cardBilledDate : '',
     // オンライン同期用（追加項目）。updatedAt は最終更新、deletedAt は削除の墓標
-    updatedAt: typeof ev.updatedAt === 'string' ? ev.updatedAt : '',
-    deletedAt: typeof ev.deletedAt === 'string' ? ev.deletedAt : null,
+    updatedAt: safeStr(ev.updatedAt, 40),
+    deletedAt: typeof ev.deletedAt === 'string' ? ev.deletedAt.slice(0, 40) : null,
     // 予定だけ共有の対象にするか。未設定（null）なら予定・シフトは共有、収支は非共有
     shareSchedule: typeof ev.shareSchedule === 'boolean' ? ev.shareSchedule : null,
     // 共有相手に見せるメモ（通常の memo は見せない）
-    sharedMemo: typeof ev.sharedMemo === 'string' ? ev.sharedMemo : '',
+    sharedMemo: safeStr(ev.sharedMemo, 1000),
   };
 }
 
@@ -361,25 +406,28 @@ async function encodeSharePayload(list) {
 }
 
 async function decodeSharePayload(str) {
+  if (typeof str !== 'string' || str.length > 200000) throw new Error('share payload too large');
   const kind = str.charAt(0);
   let bytes = base64UrlToBytes(str.slice(1));
+  if (bytes.length > 1000000) throw new Error('share payload too large');
   if (kind === 'z') bytes = await pipeBytes(bytes, new DecompressionStream('deflate-raw'));
   else if (kind !== 'j') throw new Error('unknown share format');
+  if (bytes.length > 1000000) throw new Error('share payload too large');
   const rows = JSON.parse(new TextDecoder().decode(bytes));
   if (!Array.isArray(rows)) return [];
-  return rows.filter(Array.isArray).map(r => {
+  return rows.filter(Array.isArray).slice(0, 1000).map(r => {
     const ev = {
-      date: r[0],
-      endDate: r[1] || r[0],
+      date: typeof r[0] === 'string' ? r[0] : '',
+      endDate: typeof r[1] === 'string' && r[1] ? r[1] : (typeof r[0] === 'string' ? r[0] : ''),
       isAllDay: !r[2] && !r[3],
-      startTime: r[2] || '',
-      endTime: r[3] || '',
-      title: r[4] || '',
-      color: r[5] || '#3E7B67',
+      startTime: typeof r[2] === 'string' ? r[2] : '',
+      endTime: typeof r[3] === 'string' ? r[3] : '',
+      title: typeof r[4] === 'string' ? r[4].slice(0, 200) : '',
+      color: typeof r[5] === 'string' ? r[5] : '#3E7B67',
       isExpense: r[6] === 1,
-      amount: Number(r[7]) || 0,
+      amount: safeAmount(r[7]),
     };
-    if (r[8]) ev.memo = String(r[8]);
+    if (typeof r[8] === 'string' && r[8]) ev.memo = r[8].slice(0, 2000);
     return ev;
   });
 }
@@ -387,15 +435,30 @@ async function decodeSharePayload(str) {
 // 共有リンク（またはそれを含む文章）から予定の配列を取り出す。共有データが無ければ null
 async function parseShareLinkText(text) {
   const str = String(text || '').trim();
+  if (str.length > 300000) throw new Error('share link too large');
   const short = str.match(/[#?&]s=([A-Za-z0-9_-]+)/);
   if (short) return decodeSharePayload(short[1]);
   const old = str.match(/[#?&]share=([A-Za-z0-9%+/=_-]+)/);
   if (old) {
     let raw = old[1];
+    if (raw.length > 200000) throw new Error('share payload too large');
     try { raw = decodeURIComponent(raw); } catch (e) { /* そのまま使う */ }
     raw = raw.replace(/ /g, '+');
     const decoded = JSON.parse(decodeURIComponent(escape(atob(raw))));
-    return Array.isArray(decoded) ? decoded : [];
+    if (!Array.isArray(decoded)) return [];
+    // 旧形式も許可した項目だけに写像する（支払方法・残高除外などの細工を通さない）
+    return decoded.slice(0, 1000).filter(ev => ev && typeof ev === 'object').map(ev => ({
+      date: typeof ev.date === 'string' ? ev.date : '',
+      endDate: typeof ev.endDate === 'string' ? ev.endDate : '',
+      isAllDay: Boolean(ev.isAllDay),
+      startTime: typeof ev.startTime === 'string' ? ev.startTime : '',
+      endTime: typeof ev.endTime === 'string' ? ev.endTime : '',
+      title: typeof ev.title === 'string' ? ev.title.slice(0, 200) : '',
+      color: typeof ev.color === 'string' ? ev.color : '#3E7B67',
+      isExpense: ev.isExpense !== false,
+      amount: safeAmount(ev.amount),
+      memo: safeStr(ev.memo, 2000),
+    }));
   }
   return null;
 }

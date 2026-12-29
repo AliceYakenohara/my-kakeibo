@@ -26,6 +26,28 @@ function App() {
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error('保存データの形式が正しくありません');
       }
+      // 型がずれた項目を初期値で上書きしない。数値文字列は数値化して受け入れ、
+      // 受け入れられない型があれば読み込みエラーとして元のデータを残す
+      const arrayKeys = ['events', 'jobs', 'templates', 'subscriptions', 'cycleLogs',
+        'hiddenShiftKeys', 'pinnedShiftKeys', 'subscriptionAutoLog', 'cards', 'deletedEvents'];
+      const objectKeys = ['categoryBudgets', 'paydayActuals', 'cycleConfig', 'profile'];
+      arrayKeys.forEach(k => {
+        if (parsed[k] !== undefined && !Array.isArray(parsed[k])) {
+          throw new Error(`保存データの項目「${k}」の形式が正しくありません`);
+        }
+      });
+      objectKeys.forEach(k => {
+        if (parsed[k] !== undefined && (!parsed[k] || typeof parsed[k] !== 'object' || Array.isArray(parsed[k]))) {
+          throw new Error(`保存データの項目「${k}」の形式が正しくありません`);
+        }
+      });
+      ['monthlyBudget', 'baseBalance'].forEach(k => {
+        if (typeof parsed[k] === 'string' && parsed[k].trim() !== '' && isFinite(Number(parsed[k]))) {
+          parsed[k] = Number(parsed[k]);
+        } else if (parsed[k] !== undefined && typeof parsed[k] !== 'number') {
+          throw new Error(`保存データの項目「${k}」の形式が正しくありません`);
+        }
+      });
       return { data: parsed, error: null };
     } catch (e) {
       let backupKey = null;
@@ -197,6 +219,8 @@ function App() {
   const [backupText, setBackupText] = useState('');
   const [csvImportText, setCsvImportText] = useState('');
   const [toastMsg, setToastMsg] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const lastSavedRef = useRef(null);
   const [undoSnapshot, setUndoSnapshot] = useState(null);
   const [deleteConfirmModal, setDeleteConfirmModal] = useState(null);
   const [reconcileTarget, setReconcileTarget] = useState(null);
@@ -243,9 +267,7 @@ function App() {
   useEffect(() => {
     if (loadError) return;
     try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
+      const serialized = JSON.stringify({
           events,
           jobs,
           monthlyBudget,
@@ -265,10 +287,14 @@ function App() {
           cards,
           deletedEvents,
           settingsUpdatedAt,
-        })
-      );
+        });
+      localStorage.setItem(STORAGE_KEY, serialized);
+      lastSavedRef.current = serialized;
+      setSaveError(prev => (prev ? '' : prev));
     } catch (e) {
       console.error('Save failed:', e);
+      // 無言で消えないよう、保存できていないことを画面に出し続ける
+      setSaveError('この端末への保存に失敗しました。変更が消える前に、設定画面からバックアップをコピーしてください。');
     }
   }, [
     events, jobs, monthlyBudget, categoryBudgets, baseBalance, templates,
@@ -277,6 +303,54 @@ function App() {
     deletedEvents, settingsUpdatedAt
   ]);
 
+
+  // 別タブで保存されたら取り込む（古いタブの保存で新しい変更を消さないため）
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key !== STORAGE_KEY || !e.newValue || e.newValue === lastSavedRef.current) return;
+      let data;
+      try { data = JSON.parse(e.newValue); } catch { return; }
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+      lastSavedRef.current = e.newValue;
+      if (Array.isArray(data.events)) setEvents(data.events.map((ev, i) => sanitizeEvent(ev, i)).filter(Boolean));
+      if (Array.isArray(data.jobs)) setJobs(data.jobs);
+      if (typeof data.monthlyBudget === 'number') setMonthlyBudget(data.monthlyBudget);
+      if (data.categoryBudgets && typeof data.categoryBudgets === 'object') setCategoryBudgets(data.categoryBudgets);
+      if (typeof data.baseBalance === 'number') setBaseBalance(data.baseBalance);
+      if (Array.isArray(data.templates)) setTemplates(data.templates);
+      if (Array.isArray(data.subscriptions)) setSubscriptions(data.subscriptions);
+      if (data.paydayActuals && typeof data.paydayActuals === 'object') setPaydayActuals(data.paydayActuals);
+      if (data.cycleConfig && typeof data.cycleConfig === 'object') setCycleConfig(data.cycleConfig);
+      if (Array.isArray(data.cycleLogs)) setCycleLogs(data.cycleLogs);
+      if (Array.isArray(data.hiddenShiftKeys)) setHiddenShiftKeys(data.hiddenShiftKeys);
+      if (Array.isArray(data.pinnedShiftKeys)) setPinnedShiftKeys(data.pinnedShiftKeys);
+      if (typeof data.darkMode === 'boolean') setDarkMode(data.darkMode);
+      if (typeof data.autoApplySubscriptions === 'boolean') setAutoApplySubscriptions(data.autoApplySubscriptions);
+      if (Array.isArray(data.subscriptionAutoLog)) setSubscriptionAutoLog(data.subscriptionAutoLog);
+      if (data.profile && typeof data.profile === 'object') setProfile(data.profile);
+      if (Array.isArray(data.cards) && data.cards.length > 0) setCards(data.cards);
+      if (Array.isArray(data.deletedEvents)) setDeletedEvents(data.deletedEvents);
+      if (typeof data.settingsUpdatedAt === 'string') setSettingsUpdatedAt(data.settingsUpdatedAt);
+      showToast('別のタブの変更を反映しました');
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // タブを切り替えたら先頭から表示する
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [viewMode]);
+
+  // モーダル表示中は背景をスクロールさせない
+  const anyModalOpen = isModalOpen || isShareModalOpen || isImportModalOpen
+    || isStatementModalOpen || isQuickMenuOpen || Boolean(deleteConfirmModal) || Boolean(reconcileTarget);
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prevOverflow; };
+  }, [anyModalOpen]);
 
   // ===== オンライン保存・リアルタイム共有（Firebase） =====
   // 本体データは本人専用（users/{uid}/...）、共有は予定の写しだけ。
@@ -968,15 +1042,22 @@ function App() {
 
     const addExpParam = params.get('add_expense');
     if (addExpParam) {
-      const amt = parseAmountText(addExpParam);
-      const titleParam = params.get('title') || 'キャッシュレス決済';
-      const methodParam = params.get('method') || '';
-      const dateParam = params.get('date') && /^\d{4}-\d{2}-\d{2}$/.test(params.get('date'))
-        ? params.get('date')
-        : todayStr;
+      const amt = Math.min(parseAmountText(addExpParam), 1000000);
+      const titleParam = (params.get('title') || 'キャッシュレス決済').slice(0, 100);
+      const methodParam = (params.get('method') || '').slice(0, 30);
+      const dateParam = isValidDateStr(params.get('date')) ? params.get('date') : todayStr;
       const fullTitle = methodParam ? `[${methodParam}] ${titleParam}` : titleParam;
 
-      if (params.get('auto') === '1' && amt > 0) {
+      // auto=1 でも無確認では書き込まない。リンクを開かせるだけで支出を注入できないようにする
+      const confirmedAuto = params.get('auto') === '1' && amt > 0
+        && window.confirm(`支出を自動記録しますか？\n「${fullTitle}」 ${amt.toLocaleString()}円（${dateParam}）`);
+      const isDuplicateAuto = confirmedAuto && eventsRef.current.some(ev =>
+        ev.memo === 'ショートカット自動連携' && ev.title === fullTitle
+        && ev.date === dateParam && Number(ev.amount) === amt);
+      const proceedAuto = confirmedAuto
+        && (!isDuplicateAuto || window.confirm('同じ日・同じ金額の自動記録が既にあります。重ねて記録しますか？'));
+
+      if (proceedAuto) {
         const quickEv = {
           id: 'sc_auto_' + Date.now(),
           title: fullTitle,
@@ -1057,12 +1138,18 @@ function App() {
     events.forEach(ev => {
       if (!ev.isShift || !ev.date || Number(ev.amount) <= 0) return;
       const job = jobs.find(j => j.id === ev.jobId);
-      const closingDay = job ? Number(job.closingDay) || 0 : 0;
+      // 登録時に刻んだ締め日・給料日があればそちらを使う（勤務先の削除・変更で所属月を動かさない）
+      const closingDay = ev.shiftMeta && ev.shiftMeta.closingDay !== undefined
+        ? Number(ev.shiftMeta.closingDay) || 0
+        : job ? Number(job.closingDay) || 0 : 0;
       const { year: wy, month: wm } = getPayCycle(ev.date, closingDay);
       if (!wy || !wm) return;
       const jobKey = job ? job.id : `legacy_${ev.title}`;
-      const jobName = job ? job.name : ev.title.replace(/^バイト[:：]\s*/, '') || 'バイト';
-      const payDay = job ? Number(job.payDay) || 25 : 25;
+      const jobName = job ? job.name
+        : (ev.shiftMeta && ev.shiftMeta.jobName) || ev.title.replace(/^バイト[:：]\s*/, '') || 'バイト';
+      const payDay = ev.shiftMeta && ev.shiftMeta.payDay !== undefined
+        ? Number(ev.shiftMeta.payDay) || 25
+        : job ? Number(job.payDay) || 25 : 25;
       const color = job ? job.color : '#2E7D5B';
       const groupKey = `${wy}-${String(wm).padStart(2, '0')}_${jobKey}`;
 
@@ -1133,8 +1220,12 @@ function App() {
       if (!groups[key]) {
         groups[key] = { key, date, cardName: card ? card.name : 'クレカ', total: 0, items: [] };
       }
-      groups[key].total += Number(ev.amount) || 0;
-      groups[key].items.push({ id: ev.id, title: ev.title, date: ev.date, amount: Number(ev.amount) || 0 });
+      // 残高から外した（チェックを外した）利用分は引き落とし額にも入れない
+      if (!ev.balanceExcluded) groups[key].total += Number(ev.amount) || 0;
+      groups[key].items.push({
+        id: ev.id, title: ev.title, date: ev.date,
+        amount: Number(ev.amount) || 0, balanceExcluded: Boolean(ev.balanceExcluded),
+      });
     });
     return Object.values(groups).map(g => ({
       id: `card_wd_${g.key}`,
@@ -1239,7 +1330,8 @@ function App() {
       const amt = Number(ev.amount) || 0;
       if (amt <= 0) return;
       const signed = ev.isExpense ? -amt : amt;
-      projectedDelta += signed;
+      // 残高から外したものは見込にも入れない（クレカは引き落とし行側で除外済み）
+      if (!ev.balanceExcluded) projectedDelta += signed;
       if (isEffectivelyDone(ev, todayStr)) {
         currentDelta += signed;
       }
@@ -1263,8 +1355,12 @@ function App() {
     events.forEach(ev => {
       if (!ev || !ev.isShift || typeof ev.date !== 'string' || !(Number(ev.amount) > 0)) return;
       const job = jobs.find(j => j.id === ev.jobId);
-      const cycle = getPayCycle(ev.date, job ? job.closingDay : 0);
-      const payday = formatPaydayDate(cycle.year, cycle.month, job ? Number(job.payDay) || 25 : 25);
+      const closingDay = ev.shiftMeta && ev.shiftMeta.closingDay !== undefined
+        ? Number(ev.shiftMeta.closingDay) || 0 : job ? Number(job.closingDay) || 0 : 0;
+      const cycle = getPayCycle(ev.date, closingDay);
+      const payDay = ev.shiftMeta && ev.shiftMeta.payDay !== undefined
+        ? Number(ev.shiftMeta.payDay) || 25 : job ? Number(job.payDay) || 25 : 25;
+      const payday = formatPaydayDate(cycle.year, cycle.month, payDay);
       if (!payday.startsWith(yearStr)) return;
       const gross = Number(ev.amount) || 0;
       const transport = ev.shiftMeta && ev.shiftMeta.transport !== undefined
@@ -2085,7 +2181,8 @@ const handleTouchStart = (e) => {
         isExpense: false,
         isShift: true,
         isAllDay: false,
-        shiftMeta: calc,
+        // 締め日・給料日・勤務先名を刻んでおく（後で勤務先を消したり変えたりしても給料日が動かない）
+        shiftMeta: { ...calc, closingDay: Number(job.closingDay) || 0, payDay: Number(job.payDay) || 25, jobName: job.name },
         paymentMethod: '',
         cardId: '',
         cardBilledDate: '',
@@ -2123,6 +2220,9 @@ const handleTouchStart = (e) => {
         endDate: !finalEvent.endDate || finalEvent.endDate < finalEvent.date ? finalEvent.date : finalEvent.endDate,
       };
     }
+
+    // 未来日に移した予定は、その日が来たら残高に反映されるよう除外を外す
+    if (finalEvent.date > todayStr) finalEvent = { ...finalEvent, balanceExcluded: false };
 
     if (editingId) {
       if (finalEvent.groupId && editGroupScope === 'group') {
@@ -2261,7 +2361,11 @@ const handleTouchStart = (e) => {
   const executeDeleteEvent = (scope) => {
     if (!deleteConfirmModal) return;
     const { ev } = deleteConfirmModal;
-    setUndoSnapshot({ events: [...events] });
+    // 元に戻す対象は消した分だけ（その間の登録まで巻き戻さない）
+    const removedForUndo = scope === 'group' && ev.groupId
+      ? events.filter(item => item.groupId === ev.groupId)
+      : events.filter(item => item.id === ev.id);
+    setUndoSnapshot({ deleted: removedForUndo });
     const now = syncNowIso();
     if (scope === 'group' && ev.groupId) {
       const removed = events.filter(item => item.groupId === ev.groupId);
@@ -2280,11 +2384,12 @@ const handleTouchStart = (e) => {
   };
 
   const handleUndoDelete = () => {
-    if (!undoSnapshot) return;
+    if (!undoSnapshot || !Array.isArray(undoSnapshot.deleted)) return;
     const now = syncNowIso();
-    const restoredIds = new Set(undoSnapshot.events.map(ev => ev.id));
+    const restored = undoSnapshot.deleted.map(ev => ({ ...ev, updatedAt: now }));
+    const restoredIds = new Set(restored.map(ev => ev.id));
     setDeletedEvents(prev => prev.filter(t => !restoredIds.has(t.id)));
-    setEvents(undoSnapshot.events.map(ev => ({ ...ev, updatedAt: now })));
+    setEvents(prev => [...restored.filter(ev => !prev.some(item => item.id === ev.id)), ...prev]);
     setUndoSnapshot(null);
     setToastMsg('削除を取り消して復元しました');
   };
@@ -2364,10 +2469,45 @@ const handleTouchStart = (e) => {
 
   const deleteJob = (id) => {
     const job = jobs.find(j => j.id === id);
-    if (!window.confirm(`勤務先「${job ? job.name : ''}」を削除しますか？\n登録済みのシフトは削除されません。`)) return;
+    if (!job) return;
+    const shiftCount = events.filter(ev => ev.isShift && ev.jobId === id).length;
+    const actualKeys = Object.keys(paydayActuals).filter(k => k.endsWith(`_${id}`));
+    const warn = shiftCount > 0 || actualKeys.length > 0
+      ? `\n登録済みシフト${shiftCount}件と照合済み振込額${actualKeys.length}件は、締め日・給料日を刻んで残すので給料日の金額は変わりません。`
+      : '';
+    if (!window.confirm(`勤務先「${job.name}」を削除しますか？\n登録済みのシフトは削除されません。${warn}`)) return;
+    // 既存シフトに締め日・給料日・勤務先名を刻み、給料日の所属月と金額を保つ
+    setEvents(prev => prev.map(ev => (
+      ev.isShift && ev.jobId === id
+        ? {
+            ...ev,
+            shiftMeta: {
+              ...(ev.shiftMeta || {}),
+              closingDay: ev.shiftMeta && ev.shiftMeta.closingDay !== undefined
+                ? ev.shiftMeta.closingDay : Number(job.closingDay) || 0,
+              payDay: ev.shiftMeta && ev.shiftMeta.payDay !== undefined
+                ? ev.shiftMeta.payDay : Number(job.payDay) || 25,
+              jobName: (ev.shiftMeta && ev.shiftMeta.jobName) || job.name,
+            },
+          }
+        : ev
+    )));
+    // 照合済み振込額のキーを、勤務先削除後も引ける形へ移す
+    if (actualKeys.length > 0) {
+      setPaydayActuals(prev => {
+        const next = { ...prev };
+        actualKeys.forEach(k => {
+          const ym = k.slice(0, k.length - id.length - 1);
+          const legacyKey = `${ym}_legacy_バイト: ${job.name}`;
+          if (next[legacyKey] === undefined) next[legacyKey] = next[k];
+          delete next[k];
+        });
+        return next;
+      });
+    }
     setJobs(prev => prev.filter(j => j.id !== id));
     if (editingJobId === id) cancelJobEdit();
-    showToast('勤務先を削除しました');
+    showToast('勤務先を削除しました（シフトと照合済み振込額は残しています）');
   };
 
   // 勤務先の編集：追加フォームに値を読み込んで編集する。
@@ -2408,6 +2548,36 @@ const handleTouchStart = (e) => {
 
   const saveJobEdit = () => {
     if (!newJob.name.trim()) return;
+    const oldJob = jobs.find(j => j.id === editingJobId);
+    const cycleChanged = oldJob && (
+      (Number(oldJob.closingDay) || 0) !== (Number(newJob.closingDay) || 0)
+      || (Number(oldJob.payDay) || 25) !== (Number(newJob.payDay) || 25)
+    );
+    if (cycleChanged) {
+      const actualCount = Object.keys(paydayActuals).filter(k => k.endsWith(`_${editingJobId}`)).length;
+      const ok = window.confirm(
+        '締め日・給料日を変更します。\n'
+        + '登録済みのシフトは今の締め日・給料日のまま残し（照合済み振込額'
+        + `${actualCount}件もそのまま）、新しい設定はこれから登録するシフトに使われます。\n続けますか？`
+      );
+      if (!ok) return;
+      // 既存シフトに旧設定を刻んで、給料日の所属月がずれないようにする
+      setEvents(prev => prev.map(ev => (
+        ev.isShift && ev.jobId === editingJobId
+          ? {
+              ...ev,
+              shiftMeta: {
+                ...(ev.shiftMeta || {}),
+                closingDay: ev.shiftMeta && ev.shiftMeta.closingDay !== undefined
+                  ? ev.shiftMeta.closingDay : Number(oldJob.closingDay) || 0,
+                payDay: ev.shiftMeta && ev.shiftMeta.payDay !== undefined
+                  ? ev.shiftMeta.payDay : Number(oldJob.payDay) || 25,
+                jobName: (ev.shiftMeta && ev.shiftMeta.jobName) || oldJob.name,
+              },
+            }
+          : ev
+      )));
+    }
     setJobs(prev => prev.map(j => (j.id === editingJobId ? { ...j, ...newJob, name: newJob.name.trim() } : j)));
     cancelJobEdit();
     showToast('勤務先を更新しました（登録済みシフトの金額は変わりません）');
@@ -2471,8 +2641,10 @@ const handleTouchStart = (e) => {
     const targetList = events
       .filter(ev => {
         if (!ev || ev.isAutoPayday || typeof ev.date !== 'string') return false;
-        if (shareOptions.scope === 'day') return ev.date === selectedDate;
-        return ev.date.startsWith(monthPrefix);
+        const endDate = ev.endDate || ev.date;
+        if (shareOptions.scope === 'day') return ev.date <= selectedDate && endDate >= selectedDate;
+        // 月またぎの複数日予定も、その月にかかっていれば含める
+        return ev.date <= `${monthPrefix}-31` && endDate >= `${monthPrefix}-01`;
       })
       .map(ev => {
         const sanitized = {
@@ -2647,24 +2819,36 @@ const handleTouchStart = (e) => {
     try {
       const parsed = JSON.parse(backupText);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid');
+      const knownKeys = ['events', 'jobs', 'monthlyBudget', 'categoryBudgets', 'baseBalance',
+        'templates', 'subscriptions', 'paydayActuals', 'cycleConfig', 'cycleLogs', 'cards', 'profile'];
+      if (!knownKeys.some(k => parsed[k] !== undefined)) throw new Error('empty backup');
       if (!window.confirm('現在のデータをバックアップの内容で上書きします。元に戻せません。復元しますか？')) return;
-      if (Array.isArray(parsed.events)) setEvents(parsed.events.map((e, i) => sanitizeEvent(e, i)).filter(Boolean));
-      if (Array.isArray(parsed.jobs)) setJobs(parsed.jobs);
+      const objectList = (v) => (Array.isArray(v) ? v.filter(x => x && typeof x === 'object' && !Array.isArray(x)) : null);
+      if (Array.isArray(parsed.events)) {
+        const seenIds = new Set();
+        setEvents(parsed.events.map((e, i) => sanitizeEvent(e, i)).filter(Boolean).map((ev, i) => {
+          if (!seenIds.has(ev.id)) { seenIds.add(ev.id); return ev; }
+          const renamed = { ...ev, id: `${ev.id}_dup${i}` };
+          seenIds.add(renamed.id);
+          return renamed;
+        }));
+      }
+      if (objectList(parsed.jobs)) setJobs(objectList(parsed.jobs));
       if (typeof parsed.monthlyBudget === 'number') setMonthlyBudget(parsed.monthlyBudget);
       if (parsed.categoryBudgets) setCategoryBudgets(parsed.categoryBudgets);
       if (typeof parsed.baseBalance === 'number') setBaseBalance(parsed.baseBalance);
-      if (Array.isArray(parsed.templates)) setTemplates(parsed.templates);
-      if (Array.isArray(parsed.subscriptions)) setSubscriptions(parsed.subscriptions);
-      if (parsed.paydayActuals) setPaydayActuals(parsed.paydayActuals);
-      if (parsed.cycleConfig) setCycleConfig(parsed.cycleConfig);
-      if (Array.isArray(parsed.cycleLogs)) setCycleLogs(parsed.cycleLogs);
+      if (objectList(parsed.templates)) setTemplates(objectList(parsed.templates));
+      if (objectList(parsed.subscriptions)) setSubscriptions(objectList(parsed.subscriptions));
+      if (parsed.paydayActuals && typeof parsed.paydayActuals === 'object' && !Array.isArray(parsed.paydayActuals)) setPaydayActuals(parsed.paydayActuals);
+      if (parsed.cycleConfig && typeof parsed.cycleConfig === 'object' && !Array.isArray(parsed.cycleConfig)) setCycleConfig(parsed.cycleConfig);
+      if (objectList(parsed.cycleLogs)) setCycleLogs(objectList(parsed.cycleLogs));
       if (Array.isArray(parsed.hiddenShiftKeys)) setHiddenShiftKeys(parsed.hiddenShiftKeys);
       if (Array.isArray(parsed.pinnedShiftKeys)) setPinnedShiftKeys(parsed.pinnedShiftKeys);
       if (typeof parsed.darkMode === 'boolean') setDarkMode(parsed.darkMode);
       if (typeof parsed.autoApplySubscriptions === 'boolean') setAutoApplySubscriptions(parsed.autoApplySubscriptions);
       if (Array.isArray(parsed.subscriptionAutoLog)) setSubscriptionAutoLog(parsed.subscriptionAutoLog);
       if (parsed.profile && typeof parsed.profile === 'object') setProfile(parsed.profile);
-      if (Array.isArray(parsed.cards) && parsed.cards.length > 0) setCards(parsed.cards);
+      if (objectList(parsed.cards) && objectList(parsed.cards).length > 0) setCards(objectList(parsed.cards));
       setBackupText('');
       setLoadError(null);
       showToast('バックアップデータを復元しました');
@@ -2696,6 +2880,12 @@ const handleTouchStart = (e) => {
             {loadError.backupKey && <>（退避先: <span className="font-mono">{loadError.backupKey}</span>）</>}
           </div>
           <div className="font-mono break-all opacity-80">{loadError.message}</div>
+        </div>
+      )}
+
+      {saveError && (
+        <div role="alert" className="bg-rose-700 text-white px-4 py-3 text-xs font-bold">
+          ⚠️ {saveError}
         </div>
       )}
 
@@ -3027,6 +3217,7 @@ const handleTouchStart = (e) => {
           month={month}
           selectedDate={selectedDate}
           setIsShareModalOpen={setIsShareModalOpen}
+          setGeneratedShareUrl={setGeneratedShareUrl}
           setShareOptions={setShareOptions}
           shareOptions={shareOptions}
           year={year}

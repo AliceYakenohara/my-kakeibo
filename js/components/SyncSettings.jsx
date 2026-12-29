@@ -46,6 +46,7 @@ function SyncSettings({
       <p className="text-[11px] text-slate-500 leading-relaxed">
         ログインすると、予定・家計・設定がオンラインに保存され、他の端末とリアルタイムに同期します。
         共有相手に見えるのは予定のタイトルと時間だけで、金額・メモ・残高・生理周期は共有されません。
+        相手の予定はカレンダーで紫色＋👥で表示されます。
       </p>
 
       {syncError && (

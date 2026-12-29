@@ -6,12 +6,20 @@ function ShareModal({
   month,
   selectedDate,
   setIsShareModalOpen,
+  setGeneratedShareUrl,
   setShareOptions,
   shareOptions,
   year,
 }) {
   const [receivedText, setReceivedText] = useState('');
   const [isReading, setIsReading] = useState(false);
+  const [pasteError, setPasteError] = useState('');
+
+  // オプションを変えたら生成済みURLは古い内容になるので消す（金額入りのままコピー防止）
+  const updateShareOptions = (next) => {
+    setShareOptions(next);
+    if (setGeneratedShareUrl) setGeneratedShareUrl('');
+  };
 
   const loadReceived = async (text) => {
     if (!String(text || '').trim()) return;
@@ -28,6 +36,7 @@ function ShareModal({
     } catch (e) {
       // 読み取りを許可されなかった場合は、入力欄へ長押しで貼り付けてもらう
       setReceivedText('');
+      setPasteError('自動で貼り付けできませんでした。下の欄を長押しして貼り付けてください。');
     }
   };
 
@@ -45,14 +54,14 @@ function ShareModal({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => setShareOptions({ ...shareOptions, scope: 'month' })}
+                onClick={() => updateShareOptions({ ...shareOptions, scope: 'month' })}
                 className={`p-2.5 rounded-xl border font-bold transition ${shareOptions.scope === 'month' ? 'bg-slate-800 border-slate-800 text-white' : 'border-stone-200 text-slate-600'}`}
               >
                 {year}年{month}月 全体
               </button>
               <button
                 type="button"
-                onClick={() => setShareOptions({ ...shareOptions, scope: 'day' })}
+                onClick={() => updateShareOptions({ ...shareOptions, scope: 'day' })}
                 className={`p-2.5 rounded-xl border font-bold transition ${shareOptions.scope === 'day' ? 'bg-slate-800 border-slate-800 text-white' : 'border-stone-200 text-slate-600'}`}
               >
                 選択日のみ ({selectedDate.slice(5)})
@@ -67,7 +76,7 @@ function ShareModal({
                 type="checkbox"
                 className="accent-slate-800"
                 checked={shareOptions.hideMoney}
-                onChange={e => setShareOptions({ ...shareOptions, hideMoney: e.target.checked })}
+                onChange={e => updateShareOptions({ ...shareOptions, hideMoney: e.target.checked })}
               />
               <span>給料・支出金額を隠す（URLデータから金額を完全削除）</span>
             </label>
@@ -76,7 +85,7 @@ function ShareModal({
                 type="checkbox"
                 className="accent-slate-800"
                 checked={shareOptions.hideMemo}
-                onChange={e => setShareOptions({ ...shareOptions, hideMemo: e.target.checked })}
+                onChange={e => updateShareOptions({ ...shareOptions, hideMemo: e.target.checked })}
               />
               <span>メモ・内訳を隠す（URLデータから完全削除）</span>
             </label>
@@ -85,12 +94,12 @@ function ShareModal({
                 type="checkbox"
                 className="accent-slate-800"
                 checked={shareOptions.maskTitle}
-                onChange={e => setShareOptions({ ...shareOptions, maskTitle: e.target.checked })}
+                onChange={e => updateShareOptions({ ...shareOptions, maskTitle: e.target.checked })}
               />
               <span>予定名を隠す（「予定あり / バイト」に置換）</span>
             </label>
             <div className="text-[10px] text-rose-700 bg-rose-50 p-2 rounded-lg border border-rose-200/70">
-              ※ 生理周期ログ・口座残高・勤務先時給などの個人情報は常に除外されます。
+              ※ 生理周期ログ・口座残高・勤務先時給などの個人情報は常に除外されます。共有URLは暗号化されておらず期限もないため、リンクを知っている人は内容を見られます。
             </div>
           </div>
 
@@ -126,6 +135,9 @@ function ShareModal({
             <div className="text-[10px] text-slate-500">
               LINEなどで届いたリンクをコピーして、ここに貼り付けてください。ホーム画面のアプリにはリンクから直接入れないため、この方法を使います。
             </div>
+            {pasteError && (
+              <div className="text-[10px] text-rose-700 bg-rose-50 p-2 rounded-lg border border-rose-200/70">{pasteError}</div>
+            )}
             <textarea
               value={receivedText}
               onChange={e => setReceivedText(e.target.value)}
