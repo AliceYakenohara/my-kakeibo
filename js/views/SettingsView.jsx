@@ -72,6 +72,8 @@ function SettingsView({
   onSyncLogout,
   onCreateSpace,
   onCreateInvite,
+  onDeleteSpace,
+  onJoinByInviteText,
 }) {
   return (
     <div className="space-y-3.5">
@@ -85,6 +87,8 @@ function SettingsView({
         onLogout={onSyncLogout}
         onCreateSpace={onCreateSpace}
         onCreateInvite={onCreateInvite}
+        onDeleteSpace={onDeleteSpace}
+        onJoinByInviteText={onJoinByInviteText}
       />
       <Fold
         id="settings-money"
