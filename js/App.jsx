@@ -694,6 +694,65 @@ function App() {
     }
   };
 
+  // 共有カレンダーの削除（作成者）／退出（メンバー）。自分の予定本体は残る。
+  const handleDeleteSpace = async (space) => {
+    const fb = firebaseRef.current;
+    const user = syncUserRef.current;
+    if (!fb || !user || !space) return;
+    const isOwner = space.ownerId === user.uid;
+    const message = isOwner
+      ? '共有カレンダーを削除しますか？\n共有されていた予定の写しは全員分消え、招待リンクも使えなくなります。\nあなたの予定・家計の本体は消えません。'
+      : 'この共有カレンダーから抜けますか？\n相手の予定は見えなくなり、あなたの予定の写しも共有されなくなります。\nあなたの予定・家計の本体は消えません。';
+    if (!window.confirm(message)) return;
+    try {
+      setSyncStatus('syncing');
+      const spaceRef = fb.db.collection('spaces').doc(space.id);
+      if (isOwner) {
+        // 写しを先に消す（スペースを消してもサブコレクションは残るため）
+        const projSnap = await spaceRef.collection('scheduleEvents').get();
+        for (let i = 0; i < projSnap.docs.length; i += 450) {
+          const batch = fb.db.batch();
+          projSnap.docs.slice(i, i + 450).forEach(d => batch.delete(d.ref));
+          await batch.commit();
+        }
+        // 自分が発行した招待も消す
+        try {
+          const invSnap = await fb.db.collection('invites')
+            .where('spaceId', '==', space.id)
+            .where('createdBy', '==', user.uid).get();
+          for (let i = 0; i < invSnap.docs.length; i += 450) {
+            const batch = fb.db.batch();
+            invSnap.docs.slice(i, i + 450).forEach(d => batch.delete(d.ref));
+            await batch.commit();
+          }
+        } catch (e) { console.warn('invite cleanup failed:', e); }
+        await spaceRef.delete();
+        setInviteUrl('');
+        showToast('共有カレンダーを削除しました');
+      } else {
+        // 自分の写しを消してからメンバーを抜ける
+        const projSnap = await spaceRef.collection('scheduleEvents')
+          .where('ownerId', '==', user.uid).get();
+        for (let i = 0; i < projSnap.docs.length; i += 450) {
+          const batch = fb.db.batch();
+          projSnap.docs.slice(i, i + 450).forEach(d => batch.delete(d.ref));
+          await batch.commit();
+        }
+        const roles = { ...(space.roles || {}) };
+        delete roles[user.uid];
+        await spaceRef.update({
+          memberIds: (space.memberIds || []).filter(id => id !== user.uid),
+          roles,
+          updatedAt: syncNowIso(),
+        });
+        showToast('共有カレンダーから抜けました');
+      }
+      setSyncStatus('synced');
+    } catch (e) {
+      reportSyncError(e, isOwner ? '共有カレンダーの削除に失敗しました' : '共有カレンダーからの退出に失敗しました');
+    }
+  };
+
   const joinSpaceByInvite = async (inviteId) => {
     const fb = firebaseRef.current;
     const user = syncUserRef.current;
@@ -2881,6 +2940,7 @@ const handleTouchStart = (e) => {
             onSyncLogout={handleSyncLogout}
             onCreateSpace={handleCreateSpace}
             onCreateInvite={handleCreateInvite}
+            onDeleteSpace={handleDeleteSpace}
           />
         )}
       </main>

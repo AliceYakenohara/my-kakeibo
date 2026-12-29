@@ -93,6 +93,22 @@ service cloud.firestore {
         && validInvite(after.lastInviteId, spaceId);
     }
 
+    // 退出：メンバーが自分だけを外す更新か
+    function isSelfLeave() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let uid = request.auth.uid;
+      return signedIn()
+        && uid in memberIdsOf(before)
+        && before.get('ownerId', '') != uid
+        && after.diff(before).affectedKeys()
+             .hasOnly(['memberIds', 'roles', 'updatedAt'])
+        && after.memberIds.size() == memberIdsOf(before).size() - 1
+        && !(uid in after.memberIds)
+        && memberIdsOf(before).hasAll(after.memberIds)
+        && roleOf(after, uid) == '';
+    }
+
     // 本人の非公開データ（家計・設定・本体イベント）
     match /users/{uid} {
       allow read, write: if isSelf(uid);
@@ -118,7 +134,8 @@ service cloud.firestore {
       // メンバー管理は owner のみ。招待受け入れでは参加者が自分だけを追加できる
       allow update: if (signedIn()
           && roleOf(resource.data, request.auth.uid) == 'owner')
-        || isSelfJoin(spaceId);
+        || isSelfJoin(spaceId)
+        || isSelfLeave();
 
       allow delete: if signedIn()
         && resource.data.get('ownerId', '') == request.auth.uid;
@@ -129,7 +146,8 @@ service cloud.firestore {
         allow create, update: if isEditor(spaceId) && validScheduleEvent();
         // 物理削除はせず deletedAt の墓標で伝える想定。掃除は owner のみ
         allow delete: if signedIn()
-          && spaceData(spaceId).get('ownerId', '') == request.auth.uid;
+          && (spaceData(spaceId).get('ownerId', '') == request.auth.uid
+              || resource.data.get('ownerId', '') == request.auth.uid);
       }
     }
 

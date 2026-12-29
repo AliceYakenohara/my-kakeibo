@@ -11,6 +11,7 @@ function SyncSettings({
   onLogout,
   onCreateSpace,
   onCreateInvite,
+  onDeleteSpace,
 }) {
   const inviteRef = useRef(null);
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -99,6 +100,13 @@ function SyncSettings({
                   className="w-full bg-slate-800 hover:bg-slate-700 text-white py-2 rounded-xl font-bold"
                 >
                   招待リンクを作ってコピー
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onDeleteSpace(space)}
+                  className="w-full bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 py-2 rounded-xl font-bold"
+                >
+                  {syncUser && space.ownerId === syncUser.uid ? '共有カレンダーを削除' : '共有から抜ける'}
                 </button>
               </div>
             ))
