@@ -12,6 +12,13 @@ function SyncSettings({
   onCreateSpace,
   onCreateInvite,
 }) {
+  const inviteRef = useRef(null);
+  const [inviteCopied, setInviteCopied] = useState(false);
+  useEffect(() => {
+    if (inviteUrl && inviteRef.current) {
+      inviteRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [inviteUrl]);
   const statusLabel = {
     'signed-out': '未ログイン（この端末だけに保存中）',
     syncing: '同期中…',
@@ -98,17 +105,26 @@ function SyncSettings({
           )}
 
           {inviteUrl && (
-            <div className="space-y-1">
-              <div className="text-[10px] text-slate-500 font-bold">
+            <div ref={inviteRef} className="space-y-1.5 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
+              <div className="text-[11px] text-emerald-800 font-bold">
                 招待リンク（7日間有効。相手が開いてログインすると参加できます）
               </div>
-              <input
-                type="text"
+              <textarea
                 readOnly
+                rows={3}
                 value={inviteUrl}
                 onFocus={e => e.target.select()}
-                className="w-full p-2 border border-stone-200 rounded-xl bg-stone-50 text-[11px]"
+                className="w-full p-2 border border-emerald-200 rounded-xl bg-white text-[11px] break-all"
               />
+              <button
+                type="button"
+                onClick={async () => {
+                  try { await navigator.clipboard.writeText(inviteUrl); setInviteCopied(true); } catch (e) { setInviteCopied(false); }
+                }}
+                className="w-full bg-emerald-700 hover:bg-emerald-600 text-white py-2 rounded-xl font-bold"
+              >
+                {inviteCopied ? 'コピーしました' : '招待リンクをコピー'}
+              </button>
             </div>
           )}
         </div>
