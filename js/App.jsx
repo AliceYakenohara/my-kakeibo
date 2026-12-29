@@ -740,6 +740,28 @@ function App() {
     } catch (e) { console.warn('shared events refresh failed:', e); }
   };
 
+  // 手動で今すぐ同期（写しを全部送り直し、相手の予定も取り直す）
+  const handleForceSync = async () => {
+    const fb = firebaseRef.current;
+    const user = syncUserRef.current;
+    if (!fb || !user) { showToast('先にGoogleでログインしてください'); return; }
+    try {
+      setSyncStatus('syncing');
+      await fb.db.enableNetwork().catch(() => {});
+      const snap = await fb.db.collection('spaces')
+        .where('memberIds', 'array-contains', user.uid).get();
+      const spaces = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      spacesRef.current = spaces;
+      setSyncSpaces(spaces);
+      lastProjectionsRef.current = {};
+      await pushSyncRef.current();
+      await refreshSharedEvents(spaces.map(s => s.id));
+      showToast('同期しました');
+    } catch (e) {
+      reportSyncError(e, '同期に失敗しました');
+    }
+  };
+
   const handleCreateSpace = async () => {
     const fb = firebaseRef.current;
     const user = syncUserRef.current;
@@ -3210,6 +3232,7 @@ const handleTouchStart = (e) => {
             onCreateInvite={handleCreateInvite}
             onDeleteSpace={handleDeleteSpace}
             onJoinByInviteText={handleJoinByInviteText}
+            onForceSync={handleForceSync}
           />
         )}
       </main>

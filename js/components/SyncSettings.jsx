@@ -13,6 +13,7 @@ function SyncSettings({
   onCreateInvite,
   onDeleteSpace,
   onJoinByInviteText,
+  onForceSync,
 }) {
   const inviteRef = useRef(null);
   const [inviteCopied, setInviteCopied] = useState(false);
@@ -140,6 +141,16 @@ function SyncSettings({
           )}
         </div>
       )}
+      {syncUser && (
+        <button
+          type="button"
+          onClick={onForceSync}
+          className="w-full bg-emerald-700 hover:bg-emerald-600 text-white py-2 rounded-xl font-bold"
+        >
+          今すぐ同期する
+        </button>
+      )}
+
       <div className="space-y-1.5 bg-stone-50 border border-stone-200 rounded-xl p-2.5">
         <div className="text-[11px] text-stone-600 font-bold">招待リンクから参加</div>
         <div className="text-[11px] text-stone-500">ホーム画面アプリではリンクを開かず、ここに貼ってください。未ログインの場合はログイン後に参加します。</div>
